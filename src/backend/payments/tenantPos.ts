@@ -1,5 +1,6 @@
 import mysql, { type Connection } from "mysql2/promise";
 import type { PosCredentials } from "./types.js";
+import { listTahsilatResource } from "../tahsilatCatalog.js";
 import { looksLikeAkbankV2 } from "./adapters/akbankV2.js";
 import { looksLikeGaranti } from "./adapters/garanti.js";
 import { looksLikeHalkode } from "./adapters/halkode.js";
@@ -39,6 +40,49 @@ const norm = (value: unknown) => String(value || "")
   .replace(/ı/g, "i").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
   .replace(/[^a-z0-9]/g, "");
 
+type CentralBank = { name: string; shortName: string; gateway3dUrl: string; apiUrl: string; xmlUrl: string };
+let centralBanksCache: { at: number; rows: CentralBank[] } | null = null;
+const CENTRAL_BANKS_TTL_MS = 30_000;
+
+/**
+ * Merkez banka kataloğu (Bankalar). Ödemede geçerli banka listesi ve 3D/API/XML adresleri buradan gelir.
+ * Katalog okunamazsa null: ödeme kesilmesin diye firma verisiyle devam edilir (log'a yazılır).
+ */
+async function loadCentralBanks(): Promise<CentralBank[] | null> {
+  if (centralBanksCache && Date.now() - centralBanksCache.at < CENTRAL_BANKS_TTL_MS) {
+    return centralBanksCache.rows;
+  }
+  try {
+    const { data } = await listTahsilatResource("banks");
+    const text = (v: unknown) => String(v ?? "").trim();
+    const rows = (data as Record<string, unknown>[]).map((r) => ({
+      name: text(r.name),
+      shortName: text(r.shortName),
+      gateway3dUrl: text(r.gateway3dsUrl ?? r.gateway3dUrl),
+      apiUrl: text(r.apiUrl),
+      xmlUrl: text(r.xmlUrl),
+    })).filter((r) => r.name || r.shortName);
+    centralBanksCache = { at: Date.now(), rows };
+    return rows;
+  } catch (error) {
+    console.warn("[central-payment] banka kataloğu okunamadı; firma banka verisi kullanılıyor", error instanceof Error ? error.message : "");
+    return centralBanksCache?.rows ?? null;
+  }
+}
+
+function findCentralBank(rows: CentralBank[], ...names: unknown[]): CentralBank | undefined {
+  const keys = names.map(norm).filter(Boolean);
+  if (!keys.length) return undefined;
+  return (
+    rows.find((r) => keys.includes(norm(r.name)) || keys.includes(norm(r.shortName))) ||
+    rows.find((r) => {
+      const n = norm(r.name);
+      const s = norm(r.shortName);
+      return keys.some((k) => (n && (n.includes(k) || k.includes(n))) || (s && (s.includes(k) || k.includes(s))));
+    })
+  );
+}
+
 function preferredSecurityType(posType: string, bankTypes: string) {
   const parts = [posType, ...bankTypes.split(/[,;]+/)].map((s) => s.trim()).filter(Boolean);
   const normalized = (value: string) => value.toUpperCase().replace(/[\s-]+/g, "_");
@@ -53,7 +97,15 @@ function preferredSecurityType(posType: string, bankTypes: string) {
   return parts[0] || "";
 }
 
-export async function resolveTenantPos(connection: Connection, requestedBankName: string) {
+/**
+ * allowUnlisted: callback / iptal-iade — katalogdan sonradan çıkan banka, yoldaki ödemeyi
+ * ve geçmiş ödemenin iade/iptalini engellemesin (yeni ödeme başlatmada false).
+ */
+export async function resolveTenantPos(
+  connection: Connection,
+  requestedBankName: string,
+  opts: { allowUnlisted?: boolean } = {},
+) {
   const [bankRows] = await connection.query<any[]>(
     `SELECT id,adi,kisa_adi,guvenlik_tipleri,sanal_pos_3d_url,sanal_pos_api_url,sanal_pos_xml_url
      FROM bankalar WHERE (remove IS NULL OR remove=0)`,
@@ -105,6 +157,22 @@ export async function resolveTenantPos(connection: Connection, requestedBankName
     }
   }
   if (!pos) throw new Error("pos-missing");
+  // Merkez katalog: geçerli banka + adresler (boşsa firma kaydı yedek)
+  const centralBanks = await loadCentralBanks();
+  let central: CentralBank | undefined;
+  if (centralBanks) {
+    central = findCentralBank(centralBanks, bank.adi, bank.kisa_adi);
+    if (!central && !opts.allowUnlisted) throw new Error("bank-not-in-catalog");
+  }
+  const pickUrl = (centralUrl: string | undefined, tenantUrl: unknown, label: string) => {
+    const t = String(tenantUrl || "").trim();
+    const c = String(centralUrl || "").trim();
+    if (c && t && c !== t) {
+      console.info(`[central-payment] banka=${norm(bank.adi)} ${label}: merkez adresi kullanıldı (firma kaydından farklı)`);
+    }
+    return c || t;
+  };
+
   const credentials: PosCredentials = {
     bankId: Number(bank.id),
     bankName: String(bank.adi || bank.kisa_adi || "Banka"),
@@ -116,9 +184,9 @@ export async function resolveTenantPos(connection: Connection, requestedBankName
     securityKey: String(pos.guvenlik_anahtari || "").trim(),
     terminalPassword: String(pos.terminal_sifresi || "").trim(),
     securityType: preferredSecurityType(String(pos.guvenlik_tipi || ""), String(bank.guvenlik_tipleri || "")),
-    gateway3dUrl: String(bank.sanal_pos_3d_url || "").trim(),
-    apiUrl: String(bank.sanal_pos_api_url || "").trim(),
-    xmlUrl: String(bank.sanal_pos_xml_url || "").trim(),
+    gateway3dUrl: pickUrl(central?.gateway3dUrl, bank.sanal_pos_3d_url, "3D"),
+    apiUrl: pickUrl(central?.apiUrl, bank.sanal_pos_api_url, "API"),
+    xmlUrl: pickUrl(central?.xmlUrl, bank.sanal_pos_xml_url, "XML"),
   };
   if (!credentials.merchantId || !credentials.securityKey) {
     throw new Error("pos-credentials-incomplete");

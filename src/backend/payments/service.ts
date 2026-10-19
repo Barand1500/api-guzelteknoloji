@@ -132,12 +132,29 @@ export async function startTenantPayment(apiKeyId: string, input: StartPaymentIn
     return { sessionId, adapter: gateway.id, bankId: pos.bankId, posId: pos.posId, bankName: pos.bankName, form: result.form };
   } catch (error) {
     if (error instanceof InputError) throw error;
+    const known = error instanceof Error ? POS_ERROR_MESSAGES[error.message] : undefined;
+    if (known) throw new InputError(known, 422);
     console.error(`[central-payment] company=${company.companyId} stage=3ds-initiation result=error`);
     throw new InputError("Merkezi ödeme başlatılamadı", 502);
   } finally {
     await tenant?.end().catch(() => undefined);
   }
 }
+
+/** resolveTenantPos hata kodları → kullanıcıya gösterilebilir açıklama */
+const POS_ERROR_MESSAGES: Record<string, string> = {
+  "bank-not-in-catalog": "Bu banka merkezi katalogda tanımlı değil, ödeme alınamıyor",
+  "bank-match-missing": "Seçilen banka firmada tanımlı değil",
+  "bank-match-ambiguous": "Banka adı birden fazla kayıtla eşleşti, Bankalar tanımını kontrol edin",
+  "pos-missing": "Bu banka için aktif bir sanal POS tanımı yok",
+  "pos-credentials-incomplete": "Sanal POS bilgileri eksik (işyeri no, anahtar veya banka adresi)",
+  "pos-terminal-missing": "Sanal POS terminal bilgisi eksik",
+  "pos-garanti-credentials-incomplete": "Garanti sanal POS bilgileri eksik (terminal no / terminal şifresi)",
+  "pos-qnb-credentials-incomplete": "QNB sanal POS bilgileri eksik",
+  "pos-yapikredi-credentials-incomplete": "Yapı Kredi sanal POS bilgileri eksik",
+  "pos-tosla-credentials-incomplete": "Tosla sanal POS bilgileri eksik",
+  "pos-paytr-salt-missing": "PayTR merchant salt eksik",
+};
 
 function stringBody(body: Record<string, unknown>) {
   return Object.fromEntries(Object.entries(body).map(([key, value]) => [key, Array.isArray(value) ? String(value[0] ?? "") : String(value ?? "")]));
@@ -209,7 +226,7 @@ export async function completeTenantPayment(sessionId: string, outcome: "ok" | "
     tenant = await openTenantDatabase(company);
     // Geç gelen banka callback'i de işlenir; aksi halde tahsilat tenant'ta asılı kalır.
     if (session.status === "pending") {
-      const pos = await resolveTenantPos(tenant, String(session.bank_name));
+      const pos = await resolveTenantPos(tenant, String(session.bank_name), { allowUnlisted: true });
       if (Number(pos.posId) !== Number(session.pos_id)) throw new InputError("Ödeme POS tanımı değişmiş; callback güvenli şekilde durduruldu", 409);
       const gateway = paymentGatewayById(String(session.adapter_id));
       if (!gateway) throw new InputError("Ödeme adapter'ı artık kullanılamıyor", 503);
@@ -463,7 +480,7 @@ export async function reverseTenantPayment(apiKeyId: string, input: ReversePayme
   let tenant: Connection | null = null;
   try {
     tenant = await openTenantDatabase(company);
-    const pos = await resolveTenantPos(tenant, String(session.bank_name));
+    const pos = await resolveTenantPos(tenant, String(session.bank_name), { allowUnlisted: true });
     if (Number(pos.posId) !== Number(session.pos_id)) {
       throw new InputError("Ödeme POS tanımı değişmiş; iptal/iade durduruldu", 409);
     }
