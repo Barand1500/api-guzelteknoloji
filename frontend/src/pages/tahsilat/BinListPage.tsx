@@ -120,9 +120,14 @@ export default function BinListPage({ token }: Props) {
   const tableColumns: TahsilatTableColumn<TahsilatAdminRow>[] = [
     { id: "bin", label: "BIN", mono: true, accessor: (r) => str(r, "bin") },
     { id: "bank", label: "Banka", accessor: (r) => str(r, "bank") },
+    { id: "bankCode", label: "Banka Kodu", accessor: (r) => str(r, "bankCode") },
     { id: "type", label: "Kart Tipi", accessor: (r) => str(r, "type") },
     { id: "brand", label: "Kart Markası", accessor: (r) => str(r, "brand") },
     { id: "kind", label: "Kart Türü", accessor: (r) => str(r, "kind") },
+    { id: "productClass", label: "Ürün Sınıfı", accessor: (r) => str(r, "productClass") },
+    { id: "cardGroup", label: "Grup", accessor: (r) => str(r, "cardGroup") },
+    { id: "installment", label: "Taksit", accessor: (r) => str(r, "installment") },
+    { id: "reward", label: "Ödül", accessor: (r) => str(r, "reward") },
     {
       id: "actions",
       label: "İşlemler",
@@ -257,17 +262,24 @@ export default function BinListPage({ token }: Props) {
         excelImport={{
           title: "BIN Excel içe aktar",
           templateFileName: "bin-sablon.xlsx",
+          // Başlıklar BIN_Listesi dışa aktarımıyla aynı; eski şablon başlıkları da kabul edilir
           columns: [
-            { key: "bin", label: "BIN", aliases: ["bin no", "bin numarası"], required: true },
-            { key: "bank", label: "Banka", aliases: ["banka adı"], required: true },
-            { key: "type", label: "Kart Tipi", aliases: ["tip", "kart tipi"], required: true },
+            { key: "bankCode", label: "Banka Kodu", required: false, sample: "62" },
+            { key: "bank", label: "Banka Adı", aliases: ["banka"], required: true, sample: "T. GARANTİ BANKASI A.Ş." },
+            { key: "bin", label: "BIN Numarası", aliases: ["bin", "bin no"], required: true, sample: "526955" },
             {
               key: "brand",
-              label: "Kart Markası",
-              aliases: ["marka", "kart markası"],
+              label: "Kart Organizasyon ID",
+              aliases: ["kart markası", "marka"],
               required: true,
+              sample: "MASTER",
             },
-            { key: "kind", label: "Kart Türü", aliases: ["tür", "kart türü"], required: true },
+            { key: "productClass", label: "Ürün Sınıfı", required: false, sample: "BONUS" },
+            { key: "cardGroup", label: "Grup", required: false, sample: "Garanti" },
+            { key: "type", label: "Kart Tipi", aliases: ["tip"], required: true, sample: "Kredi Kartı" },
+            { key: "installment", label: "Taksit Yetkisi", required: false, sample: "Taksit Yapabilir" },
+            { key: "reward", label: "Ödül Yetkisi", required: false, sample: "Bonus" },
+            { key: "kind", label: "Ticari Kart", aliases: ["kart türü", "tür"], required: false, sample: "Hayır" },
           ],
           validateRow: (cells) => {
             const bin = cells.bin.replace(/\D/g, "");
@@ -276,15 +288,32 @@ export default function BinListPage({ token }: Props) {
           },
           mapRow: (cells, index) => {
             const bin = cells.bin.replace(/\D/g, "").slice(0, 8);
+            const brandRaw = cells.brand.trim();
+            const brandKey = brandRaw.toLocaleUpperCase("en-US");
+            const brand =
+              brandKey === "VISA" ? "Visa" : brandKey === "MASTER" ? "MasterCard" : brandRaw;
+            const typeRaw = cells.type.trim();
+            const type = /^debit/i.test(typeRaw) ? "Banka Kartı" : typeRaw;
+            const kindRaw = cells.kind.trim();
+            const kind = /^(evet|ticari)/i.test(kindRaw)
+              ? "Ticari Kart"
+              : /^(hayır|hayir|bireysel)/i.test(kindRaw) || !kindRaw
+                ? "Bireysel Kart"
+                : kindRaw;
             return {
               id: `import-${Date.now()}-${index}`,
               active: true,
               data: {
                 bin,
                 bank: cells.bank.trim(),
-                type: cells.type.trim(),
-                brand: cells.brand.trim(),
-                kind: cells.kind.trim(),
+                type,
+                brand,
+                kind,
+                bankCode: cells.bankCode.trim(),
+                productClass: cells.productClass.trim(),
+                cardGroup: cells.cardGroup.trim(),
+                installment: cells.installment.trim(),
+                reward: cells.reward.trim(),
               },
             };
           },

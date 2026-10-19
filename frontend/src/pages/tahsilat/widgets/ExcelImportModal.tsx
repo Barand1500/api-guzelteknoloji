@@ -8,6 +8,8 @@ export type ExcelImportColumn = {
   /** Excel başlık eşleşmeleri (küçük harf) */
   aliases?: string[];
   required?: boolean;
+  /** Şablondaki örnek satır değeri */
+  sample?: string;
 };
 
 type PreviewRow = {
@@ -93,8 +95,10 @@ export function ExcelImportModal<T>({
       setError("");
       setFileName(file.name);
       try {
-        const buf = await file.arrayBuffer();
-        const wb = XLSX.read(buf, { type: "array" });
+        // CSV: UTF-8 metin olarak oku, hücreleri metin tut (BIN başındaki 0 kaybolmasın)
+        const wb = /\.csv$/i.test(file.name)
+          ? XLSX.read(await file.text(), { type: "string", raw: true })
+          : XLSX.read(await file.arrayBuffer(), { type: "array" });
         const sheet = wb.Sheets[wb.SheetNames[0]];
         if (!sheet) {
           setError("Dosyada sayfa bulunamadı.");
@@ -155,7 +159,7 @@ export function ExcelImportModal<T>({
 
   function downloadTemplate() {
     const headers = columns.map((c) => c.label);
-    const sample = columns.map((c) => (c.key === "bin" ? "526955" : ""));
+    const sample = columns.map((c) => c.sample ?? (c.key === "bin" ? "526955" : ""));
     const ws = XLSX.utils.aoa_to_sheet([headers, sample]);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Veri");

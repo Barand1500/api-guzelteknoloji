@@ -394,9 +394,74 @@ export async function adminBulkUpsertTahsilat(
   if (!Array.isArray(inputRows) || !inputRows.length) {
     throw new InputError("En az bir satır gerekli");
   }
-  if (inputRows.length > 5000) throw new InputError("En fazla 5000 satır");
-  for (const row of inputRows) {
-    await adminUpsertTahsilatRow(resource, row);
+  if (inputRows.length > 20000) throw new InputError("En fazla 20000 satır");
+  if (isTahsilatResource(resource) && inputRows.every((r) => r && r.id == null)) {
+    await bulkInsertTahsilatRows(resource, inputRows);
+  } else {
+    for (const row of inputRows) {
+      await adminUpsertTahsilatRow(resource, row);
+    }
   }
   return adminListTahsilat(resource);
+}
+
+/** Yalnızca yeni satırlar: şema bir kez okunur, parçalar halinde çoklu INSERT. BIN'lerde kayıtlı olanlar atlanır. */
+async function bulkInsertTahsilatRows(
+  resource: TahsilatResource,
+  inputRows: Array<{ active?: boolean; data?: Record<string, unknown> }>,
+) {
+  const category = await ensureTahsilatResource(resource);
+  const schema = await getSchema(category.id);
+  const tableName =
+    (schema.category as { tableName?: string }).tableName || category.table_name;
+  if (!tableName) throw new InputError("Tablo adı bulunamadı", 500);
+
+  const cols = schema.columns.map((c) => ({
+    key: columnKey(c.name),
+    sqlName: c.sqlName || c.name,
+    fieldType: c.fieldType,
+  }));
+  const binCol = resource === "bins" ? cols.find((c) => c.key === "bin") : undefined;
+  const seen = new Set<string>();
+  if (binCol) {
+    const binField = schema.columns.find((c) => columnKey(c.name) === "bin");
+    for (const row of schema.rows) {
+      seen.add(String(row.data?.[String(binField?.id)] ?? "").trim());
+    }
+  }
+
+  const prepared: Array<{ active: number; values: Array<string | number | null> }> = [];
+  for (const input of inputRows) {
+    const incoming = new Map(
+      Object.entries(input?.data && typeof input.data === "object" ? input.data : {}).map(
+        ([k, v]) => [columnKey(k), v] as const,
+      ),
+    );
+    if (binCol) {
+      const bin = String(incoming.get("bin") ?? "").trim();
+      if (!bin || seen.has(bin)) continue;
+      seen.add(bin);
+    }
+    prepared.push({
+      active: input?.active === false ? 0 : 1,
+      values: cols.map((c) => toSqlValue(incoming.get(c.key), c.fieldType)),
+    });
+  }
+
+  const names = ["active", ...cols.map((c) => c.sqlName)].map(identifier).join(",");
+  const one = `(${["?", ...cols.map(() => "?")].join(",")})`;
+  const CHUNK = 500;
+  for (let i = 0; i < prepared.length; i += CHUNK) {
+    const part = prepared.slice(i, i + CHUNK);
+    await pool.query(
+      `INSERT INTO ${identifier(tableName)} (${names}) VALUES ${part.map(() => one).join(",")}`,
+      part.flatMap((p) => [p.active, ...p.values]),
+    );
+  }
+  await recordTahsilatChange(
+    resource,
+    "create",
+    "",
+    `${resource}: ${prepared.length} kayıt toplu eklendi`,
+  );
 }

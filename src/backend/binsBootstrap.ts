@@ -12,6 +12,11 @@ const COLUMN_DEFS = [
   { name: "type", fieldType: "text" as const },
   { name: "brand", fieldType: "text" as const },
   { name: "kind", fieldType: "text" as const },
+  { name: "bankCode", fieldType: "text" as const },
+  { name: "productClass", fieldType: "text" as const },
+  { name: "cardGroup", fieldType: "text" as const },
+  { name: "installment", fieldType: "text" as const },
+  { name: "reward", fieldType: "text" as const },
 ];
 
 const SAMPLE_ROWS: Array<Record<string, string>> = [
@@ -72,8 +77,7 @@ async function ensureColumns(categoryId: number) {
     ),
   );
   for (const col of COLUMN_DEFS) {
-    const key = col.name;
-    if (have.has(key)) continue;
+    if (have.has(col.name.toLowerCase())) continue;
     await addColumn(categoryId, col);
   }
 }

@@ -8,6 +8,7 @@
     "build:server": "tsc -p tsconfig.json",
     "build:frontend": "vite build --config frontend/vite.config.ts",
     "db:audit": "tsx scripts/audit-database.ts",
+    "db:import-bins": "tsx scripts/import-bins.ts",
     "start": "node dist/server.js"
   },
   "dependencies": {
