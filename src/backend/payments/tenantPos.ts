@@ -119,14 +119,19 @@ export async function resolveTenantPos(
   });
   if (matches.length !== 1) throw new Error(matches.length ? "bank-match-ambiguous" : "bank-match-missing");
   let bank = matches[0];
-  const findActivePos = async (bankId: number) => {
-    const [rows] = await connection.query<any[]>(
-      `SELECT id,pos_adi,altyapi_kodu,isyeri_no,terminal_safe_id,guvenlik_anahtari,terminal_sifresi,guvenlik_tipi
+  const posSql = (extra: string) => `SELECT id,pos_adi,altyapi_kodu,isyeri_no,terminal_safe_id,guvenlik_anahtari,terminal_sifresi${extra},guvenlik_tipi
        FROM sanal_pos_tanimlari
        WHERE banka_id=? AND aktif=1 AND (remove IS NULL OR remove=0)
-       ORDER BY varsayilan DESC,id ASC LIMIT 1`,
-      [bankId],
-    );
+       ORDER BY varsayilan DESC,id ASC LIMIT 1`;
+  const findActivePos = async (bankId: number) => {
+    let rows: any[];
+    try {
+      // iade_sifresi (Garanti PROVRFN) eski firma veritabanlarında olmayabilir → sütunsuz dene
+      [rows] = await connection.query<any[]>(posSql(",iade_sifresi"), [bankId]);
+    } catch (error) {
+      if ((error as { code?: string })?.code !== "ER_BAD_FIELD_ERROR") throw error;
+      [rows] = await connection.query<any[]>(posSql(""), [bankId]);
+    }
     return rows[0] as Record<string, any> | undefined;
   };
   let pos = await findActivePos(Number(bank.id));
@@ -183,6 +188,7 @@ export async function resolveTenantPos(
     terminalSafeId: String(pos.terminal_safe_id || "").trim(),
     securityKey: String(pos.guvenlik_anahtari || "").trim(),
     terminalPassword: String(pos.terminal_sifresi || "").trim(),
+    refundPassword: String(pos.iade_sifresi || "").trim(),
     securityType: preferredSecurityType(String(pos.guvenlik_tipi || ""), String(bank.guvenlik_tipleri || "")),
     gateway3dUrl: pickUrl(central?.gateway3dUrl, bank.sanal_pos_3d_url, "3D"),
     apiUrl: pickUrl(central?.apiUrl, bank.sanal_pos_api_url, "API"),
