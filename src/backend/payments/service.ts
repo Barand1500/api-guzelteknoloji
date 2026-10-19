@@ -174,12 +174,18 @@ function resolveCompanyOrigin(domain: string): string {
  * Callback sonrası AnyPay'e dönüş.
  * Sadece bilinen relative yollar: /pay/:istekNo veya /hareketler
  */
-function resolveReturnTarget(origin: string, istekNo: unknown): string {
+type ReturnResult = { ok: boolean; message: string; orderNo: string; amount: number };
+
+/** AnyPay sonuç ekranı (?pay=ok|fail&msg=…&amount=…) bu parametrelerle açılır */
+function resolveReturnTarget(origin: string, istekNo: unknown, result?: ReturnResult): string {
   const token = safeText(istekNo, 255);
-  if (token && /^[a-zA-Z0-9_-]+$/.test(token)) {
-    return `${origin}/pay/${encodeURIComponent(token)}`;
-  }
-  return `${origin}/hareketler`;
+  const base = token && /^[a-zA-Z0-9_-]+$/.test(token)
+    ? `${origin}/pay/${encodeURIComponent(token)}`
+    : `${origin}/hareketler`;
+  if (!result) return base;
+  const msg = `${safeText(result.message, 300) || (result.ok ? "Ödeme onaylandı" : "Ödeme tamamlanamadı")} — #${result.orderNo}`;
+  const amount = Number.isFinite(result.amount) && result.amount > 0 ? `&amount=${result.amount.toFixed(2)}` : "";
+  return `${base}?pay=${result.ok ? "ok" : "fail"}&msg=${encodeURIComponent(msg)}${amount}`;
 }
 
 /**
@@ -394,13 +400,23 @@ export async function completeTenantPayment(sessionId: string, outcome: "ok" | "
           ` reason=${diagReason}`,
       );
       return {
-        target: resolveReturnTarget(origin, session.istek_no),
+        target: resolveReturnTarget(origin, session.istek_no, {
+          ok: success,
+          message: success ? "Ödeme onaylandı" : String(verified.message || ""),
+          orderNo: String(session.order_id),
+          amount: Number(session.amount),
+        }),
         status: success ? "success" : "failure",
       };
     }
     // Zaten sonuçlanmış oturum — tekrar yazmadan AnyPay'e dön
     return {
-      target: resolveReturnTarget(origin, session.istek_no),
+      target: resolveReturnTarget(origin, session.istek_no, {
+        ok: String(session.status) === "success",
+        message: String(session.status) === "success" ? "Ödeme onaylandı" : "Ödeme sonuçlanmış",
+        orderNo: String(session.order_id),
+        amount: Number(session.amount),
+      }),
       status: String(session.status),
     };
   } catch (error) {

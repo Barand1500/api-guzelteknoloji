@@ -33,6 +33,12 @@ function currencyCode(code: string): string {
   return /^\d+$/.test(u) ? u : '949';
 }
 
+/** ::ffff:1.2.3.4 → 1.2.3.4; IPv4 değilse (::1 vb.) güvenli varsayılan */
+function ipv4Of(raw?: string): string {
+  const ip = String(raw || '').trim().replace(/^::ffff:/i, '');
+  return /^d{1,3}(.d{1,3}){3}$/.test(ip) ? ip : '127.0.0.1';
+}
+
 function padTerminalId9(raw: string): string {
   return String(raw).replace(/\D/g, '').padStart(9, '0').slice(-9);
 }
@@ -208,7 +214,7 @@ export const garantiGateway: PaymentGateway = {
       successurl: successUrl,
       errorurl: failUrl,
       customeremailaddress: input.email || 'musteri@anypay.com.tr',
-      customeripaddress: input.clientIp || '127.0.0.1',
+      customeripaddress: ipv4Of(input.clientIp),
       secure3dhash,
     };
 
@@ -407,7 +413,7 @@ export const garantiGateway: PaymentGateway = {
     const eci = (raw.eci || raw.Eci || '').trim();
     const xid = (raw.xid || raw.Xid || raw.XID || '').trim();
     const mdToken = (raw.md || raw.MD || '').trim();
-    const ip = (input.clientIp || raw.customeripaddress || '127.0.0.1').replace(/^::ffff:/, '');
+    const ip = ipv4Of(input.clientIp || raw.customeripaddress);
     const email = (raw.customeremailaddress || 'musteri@anypay.com.tr').trim();
     const apiUrl = resolveGvpsUrl(input.pos);
 
@@ -533,7 +539,7 @@ export const garantiGateway: PaymentGateway = {
     const apiUrl = (input.pos.apiUrl || input.pos.xmlUrl || '').trim();
     const orderNo = (input.bankOrderId || input.orderId || '').trim();
     const amount = amountCents(input.amount ?? 0);
-    const ipAddress = (input.clientIp || '127.0.0.1').replace(/^::ffff:/, '');
+    const ipAddress = ipv4Of(input.clientIp);
     const refNum = (input.referenceCode || '').trim();
 
     if (!merchantId || !terminalId || !password) {
