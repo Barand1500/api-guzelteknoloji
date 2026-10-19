@@ -6,18 +6,15 @@ export type TahsilatPageId =
   | "odeme-bankalar"
   | "odeme-bin"
   | "odeme-sanal-pos"
-  | "genel-para"
-  | "genel-sozlesmeler"
   | "genel-vergi"
   | "kart-tipler"
   | "kart-turler"
   | "kart-markalar"
   | "cografi-iller"
   | "cografi-ilceler"
+  | "cografi-para"
   | "sistem-moduller"
-  | "sistem-sablon"
-  | "sistem-eposta"
-  | "sistem-surumler";
+  | "sistem-sablon";
 
 export type TahsilatNavLeaf = {
   id: TahsilatPageId;
@@ -56,8 +53,6 @@ export const TAHSILAT_NAV: TahsilatNavItem[] = [
     label: "Genel Tanımlar",
     icon: "book",
     children: [
-      { id: "genel-para", label: "Para Birimleri", icon: "zap" },
-      { id: "genel-sozlesmeler", label: "Sözleşmeler", icon: "document" },
       { id: "genel-vergi", label: "Vergi Daireleri", icon: "building" },
     ],
   },
@@ -80,6 +75,7 @@ export const TAHSILAT_NAV: TahsilatNavItem[] = [
     children: [
       { id: "cografi-iller", label: "İller", icon: "map" },
       { id: "cografi-ilceler", label: "İlçeler", icon: "users" },
+      { id: "cografi-para", label: "Para Birimleri", icon: "zap" },
     ],
   },
   {
@@ -90,8 +86,6 @@ export const TAHSILAT_NAV: TahsilatNavItem[] = [
     children: [
       { id: "sistem-moduller", label: "Modüller", icon: "boxes" },
       { id: "sistem-sablon", label: "Şablon Değişkenleri", icon: "code" },
-      { id: "sistem-eposta", label: "E-Posta Ayarları", icon: "cloud" },
-      { id: "sistem-surumler", label: "Sürümler", icon: "calendar" },
     ],
   },
 ];

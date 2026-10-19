@@ -174,7 +174,7 @@ export default function CurrenciesListPage({ token }: Props) {
     <div className="bin-page">
       <div className="bin-page-head">
         <div className="bin-page-head-copy">
-          <span className="bin-page-eyebrow">GENEL TANIMLAR</span>
+          <span className="bin-page-eyebrow">COĞRAFİ VERİLER</span>
           <h1>
             <Coins
               size={26}

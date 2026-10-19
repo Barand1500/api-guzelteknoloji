@@ -18,17 +18,14 @@ import CardBrandsListPage from "./pages/tahsilat/CardBrandsListPage";
 import CardKindsListPage from "./pages/tahsilat/CardKindsListPage";
 import CardTypesListPage from "./pages/tahsilat/CardTypesListPage";
 import CompaniesListPage from "./pages/tahsilat/CompaniesListPage";
-import ContractsListPage from "./pages/tahsilat/ContractsListPage";
 import CurrenciesListPage from "./pages/tahsilat/CurrenciesListPage";
 import DistrictsListPage from "./pages/tahsilat/DistrictsListPage";
-import EmailSettingsPage from "./pages/tahsilat/EmailSettingsPage";
 import ModulesListPage from "./pages/tahsilat/ModulesListPage";
 import OverviewPage from "./pages/tahsilat/OverviewPage";
 import ProvincesListPage from "./pages/tahsilat/ProvincesListPage";
 import TahsilatPlaceholder from "./pages/tahsilat/TahsilatPlaceholder";
 import TaxOfficesListPage from "./pages/tahsilat/TaxOfficesListPage";
 import TemplateVarsListPage from "./pages/tahsilat/TemplateVarsListPage";
-import VersionsListPage from "./pages/tahsilat/VersionsListPage";
 import VirtualPosListPage from "./pages/tahsilat/VirtualPosListPage";
 import Layout from "./shared/Layout";
 import { isTahsilatPageId, type TahsilatPageId } from "./shared/tahsilatNav";
@@ -212,10 +209,6 @@ export default function App() {
           <BanksListPage token={token} />
         ) : tahsilatPage === "odeme-sanal-pos" ? (
           <VirtualPosListPage token={token} />
-        ) : tahsilatPage === "genel-para" ? (
-          <CurrenciesListPage token={token} />
-        ) : tahsilatPage === "genel-sozlesmeler" ? (
-          <ContractsListPage token={token} />
         ) : tahsilatPage === "genel-vergi" ? (
           <TaxOfficesListPage token={token} />
         ) : tahsilatPage === "kart-tipler" ? (
@@ -228,14 +221,12 @@ export default function App() {
           <ProvincesListPage token={token} />
         ) : tahsilatPage === "cografi-ilceler" ? (
           <DistrictsListPage token={token} />
+        ) : tahsilatPage === "cografi-para" ? (
+          <CurrenciesListPage token={token} />
         ) : tahsilatPage === "sistem-moduller" ? (
           <ModulesListPage token={token} />
         ) : tahsilatPage === "sistem-sablon" ? (
           <TemplateVarsListPage token={token} />
-        ) : tahsilatPage === "sistem-eposta" ? (
-          <EmailSettingsPage token={token} />
-        ) : tahsilatPage === "sistem-surumler" ? (
-          <VersionsListPage token={token} />
         ) : (
           <TahsilatPlaceholder page={tahsilatPage} />
         )

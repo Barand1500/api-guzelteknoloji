@@ -11,13 +11,10 @@ export type TahsilatResource =
   | "card-brands"
   | "virtual-pos"
   | "currencies"
-  | "contracts"
   | "tax-offices"
   | "modules"
   | "template-vars"
-  | "companies"
-  | "email-settings"
-  | "versions";
+  | "companies";
 
 export type TahsilatAdminRow = {
   id: string;
