@@ -348,14 +348,14 @@ export async function completeTenantPayment(sessionId: string, outcome: "ok" | "
       );
       if (paymentRows.length !== 1) throw new InputError("Ödeme kaydı tekil ve bekleyen durumda bulunamadı", 409);
       const [updated] = await tenant.execute<any>(
-        `UPDATE odemeler SET durum=?, banka_cevabi=?, bank_error=?, tarih=IF(?=1,NOW(),tarih)
+        `UPDATE odemeler SET durum=?, banka_cevabi=?, bank_error=?, tarih=IF(?=1,UTC_TIMESTAMP(),tarih)
          WHERE odeme_no=? AND durum=3`,
         [success ? 1 : 0, summary, success ? null : safeText(verified.message || "Ödeme doğrulanamadı", 2000), success ? 1 : 0, String(session.order_id)],
       );
       if (!updated.affectedRows) throw new InputError("Ödeme kaydı bekleyen durumda bulunamadı", 409);
       if (success && session.istek_no) {
         await tenant.execute(
-          `UPDATE odeme_istekleri SET durum=1, odeme_zamani=NOW(), tutar=?
+          `UPDATE odeme_istekleri SET durum=1, odeme_zamani=UTC_TIMESTAMP(), tutar=?
            WHERE istek_no=? AND durum=0 AND (remove IS NULL OR remove=0)`,
           [Number(paymentRows[0].tutar), String(session.istek_no)],
         );
@@ -363,6 +363,12 @@ export async function completeTenantPayment(sessionId: string, outcome: "ok" | "
       await pool.query("UPDATE api_payment_sessions SET status=? WHERE id=? AND status='processing'", [success ? "success" : "failure", id]);
       claimed = false;
       // AnyPay Log Kayıtları — neden çekildi / çekilmedi net görünsün
+      // Bankanın kendi hata metni (msg/message alanları) — teşhis için kısa
+      const bankMsg = Object.entries(verified.raw || {})
+        .filter(([k, v]) => /msg|message/i.test(k) && !/card|cvv/i.test(k) && String(v || "").trim())
+        .map(([k, v]) => `${k}:${String(v).trim()}`)
+        .join(" | ")
+        .slice(0, 220);
       const detail = [
         `adapter=${gateway.id}`,
         `outcome=${outcome}`,
@@ -371,12 +377,13 @@ export async function completeTenantPayment(sessionId: string, outcome: "ok" | "
         `auth=${authCode ? "var" : "yok"}`,
         `ref=${referenceCode ? "var" : "yok"}`,
         `reason=${diagReason}`,
+        ...(!success && bankMsg ? [`bank=${bankMsg}`] : []),
       ].join(" · ");
       const logText = success
         ? `Ödeme - Merkezi API · BAŞARILI · #${session.order_id} · ${detail}`
         : `Ödeme - Merkezi API HATA · #${session.order_id} · ${safeText(verified.message || "Ödeme doğrulanamadı", 220)} · ${detail}`;
       await tenant
-        .execute("INSERT INTO log (kullanici_id, tarih, islem) VALUES (NULL, NOW(), ?)", [logText.slice(0, 65000)])
+        .execute("INSERT INTO log (kullanici_id, tarih, islem) VALUES (NULL, UTC_TIMESTAMP(), ?)", [logText.slice(0, 65000)])
         .catch(() => undefined);
       console.info(
         `[central-payment] company=${company.companyId} stage=callback` +
