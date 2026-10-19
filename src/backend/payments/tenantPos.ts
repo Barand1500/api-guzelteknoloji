@@ -40,7 +40,7 @@ const norm = (value: unknown) => String(value || "")
   .replace(/ı/g, "i").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
   .replace(/[^a-z0-9]/g, "");
 
-type CentralBank = { name: string; shortName: string; gateway3dUrl: string; apiUrl: string; xmlUrl: string };
+type CentralBank = { name: string; shortName: string; gateway3dUrl: string; apiUrl: string; xmlUrl: string; securityTypes: string };
 let centralBanksCache: { at: number; rows: CentralBank[] } | null = null;
 const CENTRAL_BANKS_TTL_MS = 30_000;
 
@@ -61,6 +61,7 @@ async function loadCentralBanks(): Promise<CentralBank[] | null> {
       gateway3dUrl: text(r.gateway3dsUrl ?? r.gateway3dUrl),
       apiUrl: text(r.apiUrl),
       xmlUrl: text(r.xmlUrl),
+      securityTypes: text(r.securityTypes),
     })).filter((r) => r.name || r.shortName);
     centralBanksCache = { at: Date.now(), rows };
     return rows;
@@ -189,7 +190,8 @@ export async function resolveTenantPos(
     securityKey: String(pos.guvenlik_anahtari || "").trim(),
     terminalPassword: String(pos.terminal_sifresi || "").trim(),
     refundPassword: String(pos.iade_sifresi || "").trim(),
-    securityType: preferredSecurityType(String(pos.guvenlik_tipi || ""), String(bank.guvenlik_tipleri || "")),
+    // Merkez katalogda güvenlik tipi tanımlıysa o, yoksa firma banka kaydındaki değer (eski davranış)
+    securityType: preferredSecurityType(String(pos.guvenlik_tipi || ""), central?.securityTypes || String(bank.guvenlik_tipleri || "")),
     gateway3dUrl: pickUrl(central?.gateway3dUrl, bank.sanal_pos_3d_url, "3D"),
     apiUrl: pickUrl(central?.apiUrl, bank.sanal_pos_api_url, "API"),
     xmlUrl: pickUrl(central?.xmlUrl, bank.sanal_pos_xml_url, "XML"),

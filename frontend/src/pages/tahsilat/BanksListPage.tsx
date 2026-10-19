@@ -13,6 +13,7 @@ type FormState = {
   gateway3dsUrl: string;
   apiUrl: string;
   xmlUrl: string;
+  securityTypes: string;
 };
 
 const emptyForm: FormState = {
@@ -22,6 +23,7 @@ const emptyForm: FormState = {
   gateway3dsUrl: "",
   apiUrl: "",
   xmlUrl: "",
+  securityTypes: "",
 };
 
 const MAX_LOGO_BYTES = 3 * 1024 * 1024;
@@ -90,6 +92,7 @@ export default function BanksListPage({ token }: Props) {
       gateway3dsUrl: str(row, "gateway3dsUrl"),
       apiUrl: str(row, "apiUrl"),
       xmlUrl: str(row, "xmlUrl"),
+      securityTypes: str(row, "securityTypes"),
     });
     setError("");
     setModalOpen(true);
@@ -150,6 +153,7 @@ export default function BanksListPage({ token }: Props) {
         gateway3dsUrl: form.gateway3dsUrl.trim(),
         apiUrl: form.apiUrl.trim(),
         xmlUrl: form.xmlUrl.trim(),
+        securityTypes: form.securityTypes.trim(),
       },
     };
     setBusy(true);
@@ -277,6 +281,7 @@ export default function BanksListPage({ token }: Props) {
             { key: "gateway3dsUrl", label: "3DS Gateway URL", aliases: ["3ds"] },
             { key: "apiUrl", label: "API URL" },
             { key: "xmlUrl", label: "XML Servis URL", aliases: ["xml"] },
+            { key: "securityTypes", label: "Güvenlik Tipleri", aliases: ["güvenlik tipi"] },
           ],
           validateRow: (cells) => (!cells.name.trim() ? "Banka adı gerekli" : null),
           mapRow: (cells, index) => ({
@@ -289,6 +294,7 @@ export default function BanksListPage({ token }: Props) {
               gateway3dsUrl: cells.gateway3dsUrl.trim(),
               apiUrl: cells.apiUrl.trim(),
               xmlUrl: cells.xmlUrl.trim(),
+              securityTypes: (cells.securityTypes || "").trim(),
             },
           }),
           onConfirm: async (imported) => {
@@ -410,6 +416,16 @@ export default function BanksListPage({ token }: Props) {
                   onChange={(e) => setForm((f) => ({ ...f, xmlUrl: e.target.value }))}
                   placeholder="XML Servis URL"
                 />
+              </div>
+              <div className="bin-field">
+                <label htmlFor="bank-sectypes">Güvenlik Tipleri</label>
+                <input
+                  id="bank-sectypes"
+                  value={form.securityTypes}
+                  onChange={(e) => setForm((f) => ({ ...f, securityTypes: e.target.value }))}
+                  placeholder="Örn: 3D_PAY, 3D_PAY_HOSTING"
+                />
+                <small>Tipleri virgül (,) ile ayırın. Boşsa firmadaki banka kaydı kullanılır.</small>
               </div>
 
               {error ? (

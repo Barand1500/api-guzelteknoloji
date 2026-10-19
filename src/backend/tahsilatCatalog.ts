@@ -69,6 +69,8 @@ const RESOURCE_META: Record<Exclude<TahsilatResource, "bins">, { name: string; s
       { name: "gateway3dsUrl", fieldType: "text" },
       { name: "apiUrl", fieldType: "text" },
       { name: "xmlUrl", fieldType: "text" },
+      /** Virgülle ayrık 3D modelleri: 3D_PAY, 3D_PAY_HOSTING, 3D_OOS_PAY ... */
+      { name: "securityTypes", fieldType: "text" },
     ],
   },
   provinces: {
