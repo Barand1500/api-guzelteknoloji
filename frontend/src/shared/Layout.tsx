@@ -1,17 +1,18 @@
 import gsap from "gsap";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { ChevronDown, ChevronRight, Code2, FolderTree, HelpCircle, LogOut, Plus, Search } from "lucide-react";
+import { ChevronRight, Code2, FolderTree, HelpCircle, LogOut, Plus, Search } from "lucide-react";
 import FolderSidebar from "./FolderSidebar";
 import { NavIcon } from "./NavIcon";
 import { QuickAccessGhost, QuickAccessSlots, useQuickAccess } from "./QuickAccess";
 import { GlobalSearch } from "./GlobalSearch";
 import { playLogoutPortal, dismissLogoutPortal } from "./logoutPortal";
 import {
-  groupIdForPage,
+  groupForPage,
   normalizeTahsilatPageId,
+  resolveGroupLanding,
   TAHSILAT_NAV,
-  tahsilatPageLabel,
+  type TahsilatNavItem,
   type TahsilatPageId,
 } from "./tahsilatNav";
 import type { PanelPage, PanelPreferences, View } from "./types";
@@ -55,29 +56,9 @@ const titles: Record<View, string> = {
 };
 
 const WORLD_KEY = "gtk_sidebar_world";
-const EXPAND_KEY = "gtk_tahsilat_expanded_one";
-const EXPAND_KEY_LEGACY = "gtk_tahsilat_expanded";
 
 function readWorld(): "api" | "tahsilat" {
   return localStorage.getItem(WORLD_KEY) === "tahsilat" ? "tahsilat" : "api";
-}
-
-/** Accordion: aynı anda tek grup */
-function readExpandedGroup(): string | null {
-  try {
-    const one = localStorage.getItem(EXPAND_KEY);
-    if (one) return one;
-    const raw = JSON.parse(localStorage.getItem(EXPAND_KEY_LEGACY) || "null");
-    if (Array.isArray(raw) && typeof raw[0] === "string") return raw[0];
-  } catch {
-    /* yok */
-  }
-  return null;
-}
-
-function persistExpandedGroup(groupId: string | null) {
-  if (groupId) localStorage.setItem(EXPAND_KEY, groupId);
-  else localStorage.removeItem(EXPAND_KEY);
 }
 
 export default function Layout({
@@ -105,8 +86,8 @@ export default function Layout({
   const [profileOpen, setProfileOpen] = useState(false);
   const [folderMode, setFolderMode] = useState(false);
   const [sidebarWorld, setSidebarWorld] = useState<"api" | "tahsilat">(readWorld);
-  const [tahsilatOpenGroup, setTahsilatOpenGroup] = useState<string | null>(readExpandedGroup);
   const [profileMenuPosition, setProfileMenuPosition] = useState({ top: 0, left: 0 });
+  const tahsilatGroup = view === "tahsilat" ? groupForPage(tahsilatPage) : null;
   const navRef = useRef<HTMLElement>(null);
   const pillRef = useRef<HTMLDivElement>(null);
   const headerSlotRef = useRef<HTMLDivElement>(null);
@@ -118,8 +99,7 @@ export default function Layout({
   const tahsilatMode = sidebarWorld === "tahsilat";
   const activeView = view === "manage" || view === "new" ? "dashboard" : view;
   const orderedPages = preferences.sidebarOrder.map(id => pages.find(page => page.id === id)).filter((page): page is typeof pages[number] => Boolean(page));
-  const breadcrumbTitle =
-    view === "tahsilat" ? tahsilatPageLabel(tahsilatPage) : titles[view];
+  const breadcrumbTitle = titles[view];
 
   const updateQuickAccess = useCallback((quickAccess: PanelPreferences["quickAccess"]) => {
     void savePreferences({ ...preferences, quickAccess }).catch(() => undefined);
@@ -163,7 +143,7 @@ export default function Layout({
     const timer = window.setTimeout(place, resizing ? 340 : 0);
     window.addEventListener("resize", place);
     return () => { window.clearTimeout(timer); window.removeEventListener("resize", place); gsap.killTweensOf(pill); };
-  }, [activeView, sidebarCollapsed, preferences.sidebarOrder, folderMode, tahsilatMode, tahsilatPage, tahsilatOpenGroup]);
+  }, [activeView, sidebarCollapsed, preferences.sidebarOrder, folderMode, tahsilatMode, tahsilatPage]);
 
   useEffect(() => {
     const panel = document.querySelector<HTMLElement>(folderMode ? ".folder-tree" : ".workspace-nav");
@@ -188,23 +168,16 @@ export default function Layout({
   function openTahsilatPage(page: TahsilatPageId) {
     setTahsilatPage(page);
     localStorage.setItem("gtk_tahsilat_page", page);
-    // Sayfa açılınca yalnızca o grup açık (accordion)
-    const group = groupIdForPage(page);
-    if (group) {
-      setTahsilatOpenGroup(group);
-      persistExpandedGroup(group);
-    }
     setView("tahsilat");
     setSearchOpen(false);
     setProfileOpen(false);
   }
-  /** Accordion: tek grup. Başka gruba tıkla → eski kapanır, yeni açılır. Aynı gruba tıkla → kapanır. */
-  function toggleTahsilatGroup(groupId: string) {
-    setTahsilatOpenGroup((prev) => {
-      const next = prev === groupId ? null : groupId;
-      persistExpandedGroup(next);
-      return next;
-    });
+  function openTahsilatNavItem(item: TahsilatNavItem) {
+    if (item.kind === "leaf") {
+      openTahsilatPage(item.id);
+      return;
+    }
+    openTahsilatPage(resolveGroupLanding(item, tahsilatPage));
   }
   function toggleSidebarWorld() {
     const next = tahsilatMode ? "api" : "tahsilat";
@@ -215,11 +188,6 @@ export default function Layout({
       const stored = localStorage.getItem("gtk_tahsilat_page") || "";
       const page = normalizeTahsilatPageId(stored) || "ozet";
       setTahsilatPage(page);
-      const group = groupIdForPage(page);
-      if (group) {
-        setTahsilatOpenGroup(group);
-        persistExpandedGroup(group);
-      }
       setView("tahsilat");
     } else if (view === "tahsilat") {
       setView("dashboard");
@@ -250,55 +218,23 @@ export default function Layout({
         <nav ref={navRef} className="workspace-nav workspace-nav-tahsilat" aria-label="Tahsilat menü">
           <div ref={pillRef} className={`workspace-active-pill ${sidebarCollapsed ? "compact" : ""}`} aria-hidden />
           {TAHSILAT_NAV.map((item) => {
-            if (item.kind === "leaf") {
-              const active = view === "tahsilat" && tahsilatPage === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  className={active ? "is-nav-active" : ""}
-                  onClick={() => openTahsilatPage(item.id)}
-                  title={item.label}
-                  aria-current={active ? "page" : undefined}
-                >
-                  <NavIcon name={item.icon} />
-                  <span>{item.label}</span>
-                </button>
-              );
-            }
-            const open = tahsilatOpenGroup === item.id;
-            const childActive = view === "tahsilat" && item.children.some((c) => c.id === tahsilatPage);
+            const active =
+              view === "tahsilat" &&
+              (item.kind === "leaf"
+                ? tahsilatPage === item.id
+                : item.children.some((c) => c.id === tahsilatPage));
             return (
-              <div key={item.id} className="workspace-nav-group">
-                <button
-                  type="button"
-                  className={`workspace-nav-group-toggle ${childActive && !open ? "is-group-hot" : ""}`}
-                  onClick={() => toggleTahsilatGroup(item.id)}
-                  title={item.label}
-                  aria-expanded={open}
-                >
-                  <NavIcon name={item.icon} />
-                  <span>{item.label}</span>
-                  <ChevronDown size={15} className={open ? "is-open" : ""} aria-hidden />
-                </button>
-                {open
-                  ? item.children.map((child) => {
-                      const active = view === "tahsilat" && tahsilatPage === child.id;
-                      return (
-                        <button
-                          key={child.id}
-                          type="button"
-                          className={`workspace-nav-sub workspace-nav-sub-text ${active ? "is-nav-active" : ""}`}
-                          onClick={() => openTahsilatPage(child.id)}
-                          title={child.label}
-                          aria-current={active ? "page" : undefined}
-                        >
-                          <span>{child.label}</span>
-                        </button>
-                      );
-                    })
-                  : null}
-              </div>
+              <button
+                key={item.id}
+                type="button"
+                className={active ? "is-nav-active" : ""}
+                onClick={() => openTahsilatNavItem(item)}
+                title={item.label}
+                aria-current={active ? "page" : undefined}
+              >
+                <NavIcon name={item.icon} />
+                <span>{item.label}</span>
+              </button>
             );
           })}
         </nav>
@@ -353,7 +289,25 @@ export default function Layout({
       <main className="workspace-content">
         {preferencesError && <div className="workspace-preferences-error" role="alert">{preferencesError}</div>}
         {view !== "dashboard" && view !== "manage" && view !== "keys" && view !== "tahsilat" && <div className="workspace-breadcrumb"><button onClick={() => openPage("dashboard")}>Anasayfa</button><ChevronRight size={13} /><strong>{breadcrumbTitle}</strong></div>}
-        {view === "tahsilat" && <div className="workspace-breadcrumb"><button onClick={() => openTahsilatPage("ozet")}>Tahsilat</button><ChevronRight size={13} /><strong>{breadcrumbTitle}</strong></div>}
+        {tahsilatGroup && (
+          <div className="tahsilat-tabs" role="tablist" aria-label={tahsilatGroup.label}>
+            {tahsilatGroup.children.map((child) => {
+              const active = tahsilatPage === child.id;
+              return (
+                <button
+                  key={child.id}
+                  type="button"
+                  role="tab"
+                  className={active ? "is-active" : ""}
+                  aria-selected={active}
+                  onClick={() => openTahsilatPage(child.id)}
+                >
+                  {child.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
         {children}
       </main>
       {footerAutoHide && !footerPeek && <div className="workspace-edge bottom" onMouseEnter={() => setFooterPeek(true)} />}

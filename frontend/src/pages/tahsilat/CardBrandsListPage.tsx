@@ -201,7 +201,6 @@ export default function CardBrandsListPage({ token }: Props) {
     <div className="bin-page">
       <div className="bin-page-head">
         <div className="bin-page-head-copy">
-          <span className="bin-page-eyebrow">KART YÖNETİMİ</span>
           <h1>
             <Award
               size={26}

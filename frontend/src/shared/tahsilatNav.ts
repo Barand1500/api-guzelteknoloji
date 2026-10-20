@@ -1,4 +1,4 @@
-/** Tahsilat menü dünyası — sol navigasyon ağacı (içerik sonra) */
+/** Tahsilat menü — sol kategori, sağ üst sekmeler */
 
 export type TahsilatPageId =
   | "ozet"
@@ -96,10 +96,20 @@ export function tahsilatPageLabel(id: TahsilatPageId): string {
 }
 
 export function groupIdForPage(id: TahsilatPageId): string | null {
+  return groupForPage(id)?.id ?? null;
+}
+
+export function groupForPage(id: TahsilatPageId): TahsilatNavGroup | null {
   for (const item of TAHSILAT_NAV) {
-    if (item.kind === "group" && item.children.some((c) => c.id === id)) return item.id;
+    if (item.kind === "group" && item.children.some((c) => c.id === id)) return item;
   }
   return null;
+}
+
+/** Kategori tıklanınca: aynı gruptaysa kal, değilse ilk sekme */
+export function resolveGroupLanding(group: TahsilatNavGroup, current: TahsilatPageId): TahsilatPageId {
+  if (group.children.some((c) => c.id === current)) return current;
+  return group.children[0]?.id ?? current;
 }
 
 export function isTahsilatPageId(value: string): value is TahsilatPageId {

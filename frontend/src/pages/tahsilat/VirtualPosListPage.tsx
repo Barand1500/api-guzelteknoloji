@@ -179,7 +179,6 @@ export default function VirtualPosListPage({ token }: Props) {
     <div className="bin-page">
       <div className="bin-page-head">
         <div className="bin-page-head-copy">
-          <span className="bin-page-eyebrow">ÖDEME ALTYAPISI</span>
           <h1>
             <CreditCard
               size={26}

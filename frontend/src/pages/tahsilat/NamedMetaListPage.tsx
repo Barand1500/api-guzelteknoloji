@@ -10,7 +10,6 @@ type Props = {
   token: string;
   resource: TahsilatResource;
   storageKey: string;
-  eyebrow: string;
   title: string;
   subtitle: string;
   titleIcon: ReactNode;
@@ -29,7 +28,6 @@ export default function NamedMetaListPage({
   token,
   resource,
   storageKey,
-  eyebrow,
   title,
   subtitle,
   titleIcon,
@@ -190,7 +188,6 @@ export default function NamedMetaListPage({
     <div className="bin-page">
       <div className="bin-page-head">
         <div className="bin-page-head-copy">
-          <span className="bin-page-eyebrow">{eyebrow}</span>
           <h1>
             <span style={{ display: "inline", marginRight: 10, verticalAlign: -4 }}>{titleIcon}</span>
             {title}

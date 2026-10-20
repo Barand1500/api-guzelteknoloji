@@ -251,73 +251,41 @@
 .workspace-compact .workspace-tahsilat-badge span { display: none; }
 .workspace-compact .workspace-tahsilat-badge { justify-content: center; padding: 0; width: 38px; }
 
-.workspace-nav-group { display: flex; flex-direction: column; gap: 2px; }
-.workspace-nav-group-toggle {
-  position: relative;
-  z-index: 1;
-  width: calc(100% - 12px);
-  margin-left: 12px;
-  height: 42px;
-  flex: none;
+.tahsilat-tabs {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
-  padding: 0 12px 0 16px;
+  gap: 6px;
+  margin: 0 0 20px;
+  padding: 4px;
+  width: fit-content;
+  max-width: 100%;
+  border-radius: 14px;
+  background: #e8eef6;
+}
+.tahsilat-tabs button {
+  appearance: none;
   border: 0;
+  margin: 0;
+  padding: 9px 16px;
+  border-radius: 11px;
   background: transparent;
-  color: #333e4e;
-  text-align: left;
+  color: #586b80;
   font-size: 13px;
   font-weight: 650;
+  line-height: 1.2;
   white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
-.workspace-nav-group-toggle span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.workspace-nav-group-toggle svg:last-child {
-  flex: none;
-  color: #8a9bb0;
-  transition: transform 0.2s ease;
-}
-.workspace-nav-group-toggle svg:last-child.is-open { transform: rotate(180deg); color: #1f6fd8; }
-.workspace-nav-group-toggle:hover,
-.workspace-nav-group-toggle.is-group-hot {
-  background: #e8eef6;
-  border-radius: 18px 0 0 18px;
+.tahsilat-tabs button:hover {
   color: #1f6fd8;
+  background: rgba(255, 255, 255, 0.55);
 }
-.workspace-nav-sub {
-  width: calc(100% - 12px) !important;
-  margin-left: 12px !important;
-  height: 38px !important;
-  padding-left: 28px !important;
-  font-size: 12.5px !important;
-  font-weight: 600 !important;
-  color: #586b80 !important;
-}
-.workspace-nav-sub-text {
-  gap: 0 !important;
-  padding-left: 44px !important;
-}
-.workspace-nav-sub.is-nav-active { color: #fff !important; }
-.workspace-compact .workspace-nav-group-toggle,
-.workspace-compact .workspace-nav-sub {
-  width: 38px !important;
-  margin-left: 0 !important;
-  padding: 0 !important;
-  justify-content: center;
-  border-radius: 12px;
-}
-.workspace-compact .workspace-nav-group-toggle svg:last-child { display: none; }
-.workspace-compact .workspace-nav-sub { height: 34px !important; }
-.workspace-compact .workspace-nav-sub-text span {
-  display: none;
-}
-.workspace-compact .workspace-nav-sub-text::before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
-  opacity: 0.55;
+.tahsilat-tabs button.is-active {
+  background: #fff;
+  color: #1a1d23;
+  box-shadow: 0 1px 3px rgba(31, 48, 72, 0.12);
 }
 
 .tahsilat-placeholder {

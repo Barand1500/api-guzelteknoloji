@@ -231,7 +231,6 @@ export default function TemplateVarsListPage({ token }: Props) {
     <div className="bin-page">
       <div className="bin-page-head">
         <div className="bin-page-head-copy">
-          <span className="bin-page-eyebrow">SİSTEM</span>
           <h1>
             <Braces
               size={26}

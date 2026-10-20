@@ -10,7 +10,6 @@ export default function CardKindsListPage({ token }: Props) {
       resource="card-kinds"
       storageKey="tahsilat-card-kinds"
       exportFileName="kart-turleri"
-      eyebrow="KART YÖNETİMİ"
       title="Kart Türleri"
       subtitle="Kart türlerini görüntüleyin ve yönetin"
       titleIcon={<Tag size={26} strokeWidth={2} />}
