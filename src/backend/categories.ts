@@ -80,8 +80,22 @@ export async function createCategoryFolder(nameInput: unknown, parentInput: unkn
   });
 }
 
+/**
+ * Yalnızca yönetim paneli için olan kategoriler (firma veritabanı şifreleri, API anahtarları, SMTP şifresi).
+ * Hiçbir X-API-Key / klasör yetkisi bunlara erişemez; herkese açık uçlar da döndürmez.
+ */
+const PRIVATE_CATEGORY_SLUGS = new Set(["companies", "email-settings", "firmalar", "e-posta-ayarlari"]);
+const PRIVATE_CATEGORY_TABLES = new Set(["firmalar", "e_posta_ayarlari"]);
+
+export function isPrivateCategory(category: { slug?: string | null; table_name?: string | null }) {
+  return PRIVATE_CATEGORY_SLUGS.has(String(category.slug || "").toLowerCase())
+    || PRIVATE_CATEGORY_TABLES.has(String(category.table_name || "").toLowerCase());
+}
+
 export async function apiKeyForCategory(apiKey: string, categoryId: number) {
   await initDatabase();
+  const [target] = await pool.query<any[]>("SELECT slug,table_name FROM api_categories WHERE id=? LIMIT 1", [categoryId]);
+  if (!target[0] || isPrivateCategory(target[0])) return undefined;
   const [rows] = await pool.query<any[]>(`SELECT k.id FROM api_keys k
   WHERE k.api_key=? AND k.active=1 AND (
     EXISTS (SELECT 1 FROM api_key_categories kc WHERE kc.api_key_id=k.id AND kc.category_id=?)

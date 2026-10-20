@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { parseBankAmount } from '../amount.js';
 import type {
   CallbackResult,
   Initiate3dInput,
@@ -124,6 +125,7 @@ export const qnbGateway: PaymentGateway = {
     return {
       orderId,
       success: basarili,
+      amount: parseBankAmount(raw.PurchAmount),
       responseCode: procReturnCode || dStatus,
       message: basarili
         ? 'Başarılı'

@@ -1,4 +1,5 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
+import { parseBankAmount } from '../amount.js';
 import type {
   CallbackResult,
   Initiate3dInput,
@@ -171,22 +172,40 @@ export const nestpayGateway: PaymentGateway = {
     const mdStatus = raw.mdStatus || '';
     const response = (raw.Response || raw.response || '').trim();
 
-    // Referans: Response === Approved (hash doğrulama bankaya bırakılır)
+    // İmza: ver1 (HASHPARAMS) veya ver3 (tüm alanlar, alfabetik). Biri tutarsa imza geçerli.
+    // - HASH hiç yoksa / ver3 doğrulanamıyorsa: signatureVerified=false → ödeme "başarılı" yazılmaz, incelemeye düşer.
+    // - ver1 imzası açıkça tutmuyorsa: ödeme başarısız (eski davranış).
+    const safeEq = (x: string, y: string) => {
+      const a = Buffer.from(x);
+      const b = Buffer.from(y);
+      return a.length === b.length && timingSafeEqual(a, b);
+    };
     let hashOk = true;
-    if (raw.HASHPARAMS && raw.HASH && secretKey && raw.hashAlgorithm !== 'ver3') {
-      const plain =
-        raw.HASHPARAMS.split(':')
-          .filter(Boolean)
-          .map((p) => raw[p] ?? '')
-          .join('') + secretKey;
-      const expected = createHash('sha1').update(plain, 'latin1').digest('base64');
-      try {
-        const a = Buffer.from(expected);
-        const b = Buffer.from(raw.HASH);
-        hashOk = a.length === b.length && timingSafeEqual(a, b);
-      } catch {
-        hashOk = false;
+    let signatureVerified = false;
+    if (raw.HASH && secretKey) {
+      let ver1Ok = false;
+      let ver1Tried = false;
+      if (raw.HASHPARAMS && raw.hashAlgorithm !== 'ver3') {
+        ver1Tried = true;
+        const plain =
+          raw.HASHPARAMS.split(':')
+            .filter(Boolean)
+            .map((p) => raw[p] ?? '')
+            .join('') + secretKey;
+        try {
+          ver1Ok = safeEq(createHash('sha1').update(plain, 'latin1').digest('base64'), raw.HASH);
+        } catch {
+          ver1Ok = false;
+        }
       }
+      let ver3Ok = false;
+      try {
+        ver3Ok = safeEq(nestpayHashVer3(raw, secretKey), raw.HASH);
+      } catch {
+        ver3Ok = false;
+      }
+      signatureVerified = ver1Ok || ver3Ok;
+      if (ver1Tried && !signatureVerified) hashOk = false;
     }
 
     const codeOk =
@@ -222,6 +241,8 @@ export const nestpayGateway: PaymentGateway = {
     return {
       orderId,
       success,
+      signatureVerified,
+      amount: parseBankAmount(raw.amount || raw.Amount),
       responseCode: procReturnCode || response || '',
       message:
         raw.ErrMsg ||
@@ -238,6 +259,7 @@ export const nestpayGateway: PaymentGateway = {
           response: response || null,
           mdStatus: mdStatus || null,
           hashOk,
+          signatureVerified,
           codeOk,
           mdOk,
           hasAuthCode: Boolean(authCode),

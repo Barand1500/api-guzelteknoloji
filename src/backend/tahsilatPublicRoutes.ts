@@ -145,8 +145,10 @@ tahsilatPublicRoutes.all(
   "/v1/tahsilat/payments/callback/:sessionId",
   async (request, response) => {
     const outcome = String(request.query.outcome || "fail") === "ok" ? "ok" : "fail";
+    // outcome bizim eklediğimiz parametre; bankanın imzaladığı alanlara karışmasın
+    const { outcome: _outcome, ...query } = request.query as Record<string, unknown>;
     const body = {
-      ...(request.query as Record<string, unknown>),
+      ...query,
       ...(request.body && typeof request.body === "object" ? request.body : {}),
     };
     const result = await completeTenantPayment(String(request.params.sessionId), outcome, body);

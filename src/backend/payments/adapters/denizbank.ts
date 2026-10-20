@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { parseBankAmount } from '../amount.js';
 import type {
   CallbackResult,
   Initiate3dInput,
@@ -194,6 +195,7 @@ export const denizbankGateway: PaymentGateway = {
     return {
       orderId,
       success: basarili,
+      amount: parseBankAmount(raw.PurchAmount),
       responseCode: procReturnCode || status3d,
       message: basarili
         ? 'Başarılı'

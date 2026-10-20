@@ -1,4 +1,5 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { parseBankAmount } from '../amount.js';
 import type {
   CallbackResult,
   Initiate3dInput,
@@ -182,9 +183,12 @@ export const akbankV2Gateway: PaymentGateway = {
       msgOk &&
       (mdStatus === '' || mdStatus === '1');
 
+    // hashParams/hash yoksa "mesaja güven" başarı sayılır ama signatureVerified=false → ödeme incelemeye düşer
     return {
       orderId,
       success,
+      signatureVerified: hashOk,
+      amount: parseBankAmount(raw.amount || raw.Amount),
       responseCode: responseCode || responseMessage,
       message:
         responseMessage ||

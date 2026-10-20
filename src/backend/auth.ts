@@ -5,6 +5,7 @@ import nodemailer from "nodemailer";
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import { initDatabase, pool } from "./database.js";
 import { InputError } from "./categories.js";
+import { bodyEmailKey, createRateLimiter, requestIp } from "./rateLimit.js";
 
 const secret = process.env.JWT_SECRET;
 const adminEmail = (process.env.ADMIN_EMAIL || "admin@guzelteknoloji.com").trim().toLowerCase();
@@ -162,10 +163,17 @@ async function sendSmtpTest(recipient: string) {
 }
 
 export const authRoutes = Router();
-authRoutes.post("/auth/login", (request, response) => {
+const MIN = 60_000;
+// Parola ve kod denemeleri: yalnızca başarısızlar sayılır. Kod gönderme: her istek sayılır (e-posta yağdırma / hak sıfırlama engeli).
+const loginIpLimit = createRateLimiter({ name: "login-ip", windowMs: 15 * MIN, max: 10, key: requestIp, skipSuccessful: true });
+const loginEmailLimit = createRateLimiter({ name: "login-email", windowMs: 15 * MIN, max: 15, key: bodyEmailKey, skipSuccessful: true });
+const otpSendIpLimit = createRateLimiter({ name: "otp-send-ip", windowMs: 15 * MIN, max: 6, key: requestIp });
+const otpSendEmailLimit = createRateLimiter({ name: "otp-send-email", windowMs: 10 * MIN, max: 3, key: bodyEmailKey });
+const otpVerifyIpLimit = createRateLimiter({ name: "otp-verify-ip", windowMs: 15 * MIN, max: 20, key: requestIp, skipSuccessful: true });
+authRoutes.post("/auth/login", loginIpLimit, loginEmailLimit, async (request, response) => {
   const email = String(request.body?.email || "").trim().toLowerCase();
   const password = String(request.body?.password || "");
-  if (email !== adminEmail || !bcrypt.compareSync(password, adminHash)) return response.status(401).json({ success: false, message: "Kullanıcı adı veya şifre hatalı" });
+  if (email !== adminEmail || !(await bcrypt.compare(password, adminHash))) return response.status(401).json({ success: false, message: "Kullanıcı adı veya şifre hatalı" });
   return response.json({ success: true, token: jwt.sign({ email }, secret!, { expiresIn: "12h" }) });
 });
 authRoutes.get("/login/settings", async (_request, response) => response.json({ success: true, data: await readLoginSettings() }));
@@ -175,7 +183,7 @@ authRoutes.get("/admin/smtp-settings", requireAuth, async (_request, response) =
 authRoutes.patch("/admin/smtp-settings", requireAuth, async (request, response) => response.json({ success: true, data: await writeSmtpSettings(request.body || {}) }));
 authRoutes.post("/admin/smtp-settings/test", requireAuth, async (request, response) => response.json({ success: true, data: await sendSmtpTest(request.body?.to) }));
 
-authRoutes.post("/auth/request-otp", async (request, response) => {
+authRoutes.post("/auth/request-otp", otpSendIpLimit, otpSendEmailLimit, async (request, response) => {
   if (!(await readLoginSettings()).quickLoginEnabled) return response.status(403).json({ success: false, message: "Hızlı giriş kapalı" });
   const email = String(request.body?.email || "").trim().toLowerCase();
   if (!/^\S+@\S+\.\S+$/.test(email)) throw new InputError("Geçerli bir e-posta adresi girin");
@@ -198,7 +206,7 @@ authRoutes.post("/auth/request-otp", async (request, response) => {
   }
 });
 
-authRoutes.post("/auth/verify-otp", async (request, response) => {
+authRoutes.post("/auth/verify-otp", otpVerifyIpLimit, async (request, response) => {
   if (!(await readLoginSettings()).quickLoginEnabled) return response.status(403).json({ success: false, message: "Hızlı giriş kapalı" });
   const email = String(request.body?.email || "").trim().toLowerCase();
   const code = String(request.body?.code || "").trim();

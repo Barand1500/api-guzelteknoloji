@@ -63,6 +63,14 @@ export type CallbackResult = {
   needsProvision: boolean;
   /** PayTR vb. — kullanıcı dönüşü; banka bildirimi gelene kadar durum=3 kalsın */
   awaitingExternalConfirm?: boolean;
+  /**
+   * Bankanın imzası (hash) doğrulandı mı.
+   * true = doğrulandı; false = imza yok / doğrulanamadı → başarı yazılmaz, manuel incelemeye düşer;
+   * undefined = bu adaptörde callback imzası yok (sunucudan bankaya provizyon/sorgu ile doğrulanır veya henüz uygulanmadı).
+   */
+  signatureVerified?: boolean;
+  /** Bankanın callback'te geri yazdığı tutar (TL) — oturum tutarıyla karşılaştırılır; okunamadıysa boş */
+  amount?: number;
   secure?: {
     secureId: string;
     secureEcomInd: string;

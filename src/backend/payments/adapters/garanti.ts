@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { parseBankAmount } from '../amount.js';
 import type {
   CallbackResult,
   FinalizeCallbackInput,
@@ -349,6 +350,7 @@ export const garantiGateway: PaymentGateway = {
     return {
       orderId,
       success: basarili,
+      amount: parseBankAmount(raw.txnamount || raw.txnAmount, true),
       responseCode: proc || acqReturn || returnCode || response || (troyOk ? '000' : '') || md,
       message: basarili && !needsProvision ? 'Approved' : needsProvision ? '3D OK — GVPS provizyon' : failMsg,
       raw: {
@@ -404,9 +406,10 @@ export const garantiGateway: PaymentGateway = {
       input.pos.terminalSafeId.replace(/\D/g, '').trim() || input.pos.terminalSafeId.trim();
     const password = input.pos.terminalPassword.trim();
     const orderNo = (raw.orderid || raw.orderId || raw.oid || input.orderId || '').trim();
+    // Provizyon tutarı callback alanından değil, oturumdaki (sunucu tarafı) tutardan alınır
     const amount =
-      (raw.txnamount || raw.txnAmount || '').trim() ||
-      (input.amount != null ? amountCents(input.amount) : '');
+      (input.amount != null ? amountCents(input.amount) : '') ||
+      (raw.txnamount || raw.txnAmount || '').trim();
     const currency = (raw.txncurrencycode || raw.txnCurrencyCode || '949').trim() || '949';
     const installment = (raw.txninstallmentcount || raw.txnInstallmentCount || '').trim();
     const cavv = (raw.cavv || raw.Cavv || '').trim();

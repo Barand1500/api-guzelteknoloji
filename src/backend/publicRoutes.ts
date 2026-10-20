@@ -1,6 +1,6 @@
 import { Router, type NextFunction, type Request, type Response } from "express";
 import { ensureBinsCategory, lookupBinByDigits } from "./binsBootstrap.js";
-import { apiKeyForCategory, categoryBySlug, InputError, publicData } from "./categories.js";
+import { apiKeyForCategory, categoryBySlug, InputError, isPrivateCategory, publicData } from "./categories.js";
 import { initDatabase, pool } from "./database.js";
 import { folderBundle, recordFolderUsage } from "./folderBundles.js";
 import { recordKeyUsage } from "./keyQuota.js";
@@ -61,6 +61,8 @@ async function serveCategory(request: Request, response: Response) {
     }
     if (!category) throw error;
   }
+  // Firma / SMTP gibi yalnızca panele ait kategoriler herkese açık uçlardan hiç döndürülmez
+  if (isPrivateCategory(category)) throw new InputError("Kategori bulunamadı", 404);
   const apiKey = String(request.headers["x-api-key"] || request.query.apiKey || "");
   const [counts] = await pool.query<any[]>("SELECT COUNT(*) AS total FROM api_keys");
   if (request.path.startsWith("/api/categories/") && Number(counts[0].total) === 0) {

@@ -4,6 +4,7 @@
  */
 import { randomUUID } from "crypto";
 import { getSchema, InputError } from "./categories.js";
+import { invalidateBinCache } from "./binsBootstrap.js";
 import { identifier, pool } from "./database.js";
 import {
   ensureTahsilatFolderId,
@@ -205,6 +206,7 @@ export async function adminUpsertTahsilatRow(
     await ensureCompanyApiKey(String(existingId));
   }
 
+  if (resource === "bins") invalidateBinCache();
   await recordTahsilatChange(
     resource,
     action,
@@ -373,6 +375,7 @@ export async function adminDeleteTahsilatRow(resource: string, id: string) {
     [Number(id)],
   );
   if (!result?.affectedRows) throw new InputError("Kayıt bulunamadı veya silinemedi", 404);
+  if (resource === "bins") invalidateBinCache();
   await recordTahsilatChange(
     resource,
     "delete",
@@ -395,7 +398,8 @@ export async function adminBulkUpsertTahsilat(
     throw new InputError("En az bir satır gerekli");
   }
   if (inputRows.length > 100000) throw new InputError("En fazla 100000 satır");
-  if (isTahsilatResource(resource) && inputRows.every((r) => r && r.id == null)) {
+  // Firmalar tek tek yazılır: her yeni firma için API anahtarı üretimi gerekir (hızlı toplu yol bunu yapmaz)
+  if (isTahsilatResource(resource) && resource !== "companies" && inputRows.every((r) => r && r.id == null)) {
     await bulkInsertTahsilatRows(resource, inputRows);
   } else {
     for (const row of inputRows) {
@@ -458,6 +462,7 @@ async function bulkInsertTahsilatRows(
       part.flatMap((p) => [p.active, ...p.values]),
     );
   }
+  if (resource === "bins") invalidateBinCache();
   await recordTahsilatChange(
     resource,
     "create",

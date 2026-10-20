@@ -3,6 +3,7 @@ import type { Connection } from "mysql2/promise";
 import { InputError } from "../categories.js";
 import { pool } from "../database.js";
 import { tenantDatabaseForApiKeyId } from "../tahsilatAdminService.js";
+import { sameAmount } from "./amount.js";
 import { paymentGatewayById, selectPaymentGateway } from "./adapters/index.js";
 import { openTenantDatabase, resolveTenantPos } from "./tenantPos.js";
 import type { CallbackResult, Initiate3dInput } from "./types.js";
@@ -18,6 +19,7 @@ async function ensureSessions() {
       adapter_id VARCHAR(64) NOT NULL,
       pos_id BIGINT UNSIGNED NOT NULL,
       amount DECIMAL(20,6) NOT NULL,
+      refunded_amount DECIMAL(20,6) NOT NULL DEFAULT 0,
       currency_code VARCHAR(12) NOT NULL,
       installment SMALLINT UNSIGNED NOT NULL,
       istek_no VARCHAR(255) NULL,
@@ -26,7 +28,17 @@ async function ensureSessions() {
       created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
       INDEX idx_payment_session_order (order_id),
       INDEX idx_payment_session_expiry (expires_at)
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`).then(() => undefined).catch((error) => {
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`).then(async () => {
+      // Eski kurulumlarda iade takibi sütunu yoksa ekle
+      const [cols] = await pool.query<any[]>(
+        "SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='api_payment_sessions' AND COLUMN_NAME='refunded_amount' LIMIT 1",
+      );
+      if (!cols.length) {
+        await pool.query("ALTER TABLE api_payment_sessions ADD COLUMN refunded_amount DECIMAL(20,6) NOT NULL DEFAULT 0 AFTER amount").catch((error) => {
+          if (error?.code !== "ER_DUP_FIELDNAME") throw error;
+        });
+      }
+    }).catch((error) => {
       sessionsReady = null;
       throw error;
     });
@@ -310,6 +322,60 @@ export async function completeTenantPayment(sessionId: string, outcome: "ok" | "
           message: verified.message || "3D doğrulandı ancak provizyon tamamlanamadı",
         };
       }
+      // Güvenlik: bankanın imzası doğrulanamayan veya tutarı oturumdan farklı "başarı" otomatik yazılmaz.
+      // Ödeme beklemede (durum=3) kalır, oturum 'review' olur; kasadan/bankadan elle kontrol edilir.
+      // (Sunucudan bankaya provizyon/çözümleme yapılan akışlarda banka kendisi doğruladığı için imza şartı aranmaz.)
+      const finalizedByBank = verified !== parsed;
+      let reviewReason: "signature_unverified" | "amount_mismatch" | null = null;
+      if (verified.success && !verified.needsProvision) {
+        const bankAmount = verified.amount ?? parsed.amount;
+        const sessionAmount = Number(session.amount);
+        if (!finalizedByBank && parsed.signatureVerified === false) reviewReason = "signature_unverified";
+        else if (bankAmount != null && Number.isFinite(sessionAmount) && !sameAmount(bankAmount, sessionAmount)) {
+          reviewReason = "amount_mismatch";
+        }
+      }
+      if (reviewReason) {
+        const reviewMessage = reviewReason === "signature_unverified"
+          ? "Banka imzası doğrulanamadı — manuel kontrol gerekli"
+          : "Banka tutarı ödeme tutarıyla eşleşmedi — manuel kontrol gerekli";
+        const reviewSummary = JSON.stringify({
+          source: "central",
+          adapter: gateway.id,
+          at: new Date().toISOString(),
+          outcome,
+          review: reviewReason,
+          responseCode: safeText(verified.responseCode, 80),
+          message: reviewMessage,
+          bankAmount: verified.amount ?? parsed.amount ?? null,
+          sessionAmount: Number(session.amount),
+          bankOrderId: safeText(verified.orderId || session.order_id, 255) || undefined,
+        });
+        await tenant.execute(
+          `UPDATE odemeler SET banka_cevabi=?, bank_error=? WHERE odeme_no=? AND durum=3`,
+          [reviewSummary, reviewMessage, String(session.order_id)],
+        );
+        await pool.query("UPDATE api_payment_sessions SET status='review' WHERE id=? AND status='processing'", [id]);
+        claimed = false;
+        await tenant
+          .execute("INSERT INTO log (kullanici_id, tarih, islem) VALUES (NULL, UTC_TIMESTAMP(), ?)", [
+            `Ödeme - Merkezi API İNCELEME · #${session.order_id} · ${reviewMessage} · adapter=${gateway.id} · outcome=${outcome}`.slice(0, 65000),
+          ])
+          .catch(() => undefined);
+        console.warn(
+          `[central-payment] company=${company.companyId} stage=callback result=review reason=${reviewReason} adapter=${gateway.id}`,
+        );
+        return {
+          target: resolveReturnTarget(origin, session.istek_no, {
+            ok: false,
+            message: "Ödeme doğrulanamadı, işleminiz kontrol ediliyor. Kartınızdan çekim yapıldıysa firmayla iletişime geçin.",
+            orderNo: String(session.order_id),
+            amount: Number(session.amount),
+          }),
+          status: "review",
+        };
+      }
+
       // Sadece gerçek banka kodu 00/000 (message=Approved + kod 92 tuzağı yok)
       const strongOk =
         verified.success &&
@@ -474,10 +540,56 @@ export async function reverseTenantPayment(apiKeyId: string, input: ReversePayme
     [apiKeyId, orderId],
   );
   const session = sessions[0];
-  if (!session) throw new InputError("Başarılı ödeme oturumu bulunamadı", 404);
+  if (!session) {
+    const [done] = await pool.query<any[]>(
+      `SELECT id FROM api_payment_sessions WHERE api_key_id=? AND order_id=? AND status='reversed' LIMIT 1`,
+      [apiKeyId, orderId],
+    );
+    if (done[0]) throw new InputError("Bu ödeme zaten tamamen iade / iptal edilmiş", 409);
+    throw new InputError("Başarılı ödeme oturumu bulunamadı", 404);
+  }
 
-  const company = await tenantDatabaseForApiKeyId(String(session.api_key_id));
+  // İade tutarı: kalan (ödenen − önceki iadeler) tutarı aşamaz; iptal (void) yalnızca iade yapılmamış ödemede ve tam tutarla.
+  const paidAmount = Number(session.amount);
+  const alreadyRefunded = Number(session.refunded_amount) || 0;
+  const remaining = Math.round((paidAmount - alreadyRefunded) * 100) / 100;
+  if (!Number.isFinite(paidAmount) || remaining <= 0) {
+    throw new InputError("Bu ödeme için iade edilebilir tutar kalmadı", 409);
+  }
+  let reverseAmount: number;
+  if (kind === "void") {
+    if (alreadyRefunded > 0) throw new InputError("Kısmi iade yapılmış ödeme iptal edilemez; kalan tutarı iade edin", 409);
+    if (input.amount != null && Math.abs(Number(input.amount) - paidAmount) >= 0.01) {
+      throw new InputError("İptal yalnızca ödemenin tamamı için yapılabilir", 400);
+    }
+    reverseAmount = paidAmount;
+  } else {
+    const requested = input.amount != null ? Number(input.amount) : remaining;
+    if (!Number.isFinite(requested) || requested <= 0) throw new InputError("İade tutarı geçersiz", 400);
+    if (requested > remaining + 0.005) {
+      throw new InputError(`İade tutarı kalan tutarı (${remaining.toFixed(2)}) aşamaz`, 400);
+    }
+    reverseAmount = Math.round(requested * 100) / 100;
+  }
+
+  // Tutarı önce ayır (aynı anda gelen iki iade isteği toplamı aşamasın); banka başarısız olursa geri bırakılır
+  const [reserved] = await pool.query<any>(
+    `UPDATE api_payment_sessions SET refunded_amount = refunded_amount + ?
+     WHERE id=? AND status='success' AND refunded_amount + ? <= amount + 0.005`,
+    [reverseAmount, session.id, reverseAmount],
+  );
+  if (!reserved.affectedRows) throw new InputError("Aynı anda başka bir iade işlemi var; tekrar deneyin", 409);
+  const release = () =>
+    pool
+      .query("UPDATE api_payment_sessions SET refunded_amount = GREATEST(refunded_amount - ?, 0) WHERE id=?", [reverseAmount, session.id])
+      .catch(() => undefined);
+
+  const company = await tenantDatabaseForApiKeyId(String(session.api_key_id)).catch(async (error) => {
+    await release();
+    throw error;
+  });
   let tenant: Connection | null = null;
+  let reservedHeld = true;
   try {
     tenant = await openTenantDatabase(company);
     const pos = await resolveTenantPos(tenant, String(session.bank_name), { allowUnlisted: true });
@@ -495,7 +607,7 @@ export async function reverseTenantPayment(apiKeyId: string, input: ReversePayme
       pos,
       orderId,
       kind,
-      amount: input.amount != null ? Number(input.amount) : Number(session.amount) || undefined,
+      amount: reverseAmount,
       clientIp: safeText(input.clientIp, 64) || undefined,
       referenceCode: safeText(input.referenceCode, 120) || undefined,
       bankOrderId: safeText(input.bankOrderId, 255) || orderId,
@@ -503,6 +615,12 @@ export async function reverseTenantPayment(apiKeyId: string, input: ReversePayme
     console.info(
       `[central-payment] company=${company.companyId} stage=reverse kind=${kind} result=${result.success ? "ok" : "fail"} adapter=${gateway.id}`,
     );
+    if (result.success) {
+      reservedHeld = false; // tutar kalıcı olarak düşüldü
+      if (kind === "void" || alreadyRefunded + reverseAmount >= paidAmount - 0.005) {
+        await pool.query("UPDATE api_payment_sessions SET status='reversed' WHERE id=? AND status='success'", [session.id]);
+      }
+    }
     return {
       success: result.success,
       message: result.message,
@@ -515,6 +633,8 @@ export async function reverseTenantPayment(apiKeyId: string, input: ReversePayme
     console.error(`[central-payment] company=${company.companyId} stage=reverse result=error`);
     throw new InputError("Merkezi iptal/iade tamamlanamadı", 502);
   } finally {
+    // Banka işlemi başarısız / hata verdiyse ayrılan tutarı geri bırak
+    if (reservedHeld) await release();
     await tenant?.end().catch(() => undefined);
   }
 }

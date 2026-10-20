@@ -208,30 +208,58 @@ function pickField(row: Record<string, unknown>, aliases: string[]): string {
   return found?.[1] == null ? "" : String(found[1]).trim();
 }
 
-/** Kart önekine göre en uzun BIN eşleşmesi */
+/**
+ * BIN arama önbelleği — her kart sorgusunda tüm tabloyu okumamak için.
+ * Liste 60 sn bellekte tutulur; BIN yazan her yönetim işlemi invalidateBinCache() çağırır.
+ */
+const BIN_CACHE_MS = 60_000;
+type BinCache = { at: number; byBin: Map<string, BinLookupHit>; category: CategoryRow };
+let binCache: BinCache | null = null;
+let binCacheLoading: Promise<BinCache> | null = null;
+
+export function invalidateBinCache() {
+  binCache = null;
+}
+
+async function loadBinCache(baseUrl: string): Promise<BinCache> {
+  if (binCache && Date.now() - binCache.at < BIN_CACHE_MS) return binCache;
+  if (binCacheLoading) return binCacheLoading;
+  binCacheLoading = (async () => {
+    const category = await ensureBinsCategory();
+    const rows = await publicData(category, baseUrl);
+    const byBin = new Map<string, BinLookupHit>();
+    for (const raw of rows) {
+      const row = raw as Record<string, unknown>;
+      const bin = pickField(row, ["bin", "iin"]).replace(/\D/g, "").slice(0, 8);
+      if (bin.length < 4 || byBin.has(bin)) continue;
+      byBin.set(bin, {
+        id: Number(row.id) || 0,
+        bank: pickField(row, ["bank", "banka"]),
+        bin,
+        type: pickField(row, ["type", "tip"]) || "",
+        brand: pickField(row, ["brand", "marka"]) || "",
+        kind: pickField(row, ["kind", "tur", "tür"]) || "",
+      });
+    }
+    binCache = { at: Date.now(), byBin, category };
+    return binCache;
+  })().finally(() => {
+    binCacheLoading = null;
+  });
+  return binCacheLoading;
+}
+
+/** Kart önekine göre en uzun BIN eşleşmesi (8 → 4 hane) */
 export async function lookupBinByDigits(
   cardDigits: string,
   baseUrl = "",
 ): Promise<BinLookupHit | null> {
   const d = String(cardDigits || "").replace(/\D/g, "");
   if (d.length < 4) return null;
-  const category = await ensureBinsCategory();
-  const rows = await publicData(category, baseUrl);
-  let best: BinLookupHit | null = null;
-  for (const raw of rows) {
-    const row = raw as Record<string, unknown>;
-    const bin = pickField(row, ["bin", "iin"]).replace(/\D/g, "").slice(0, 8);
-    if (bin.length < 4) continue;
-    if (!d.startsWith(bin)) continue;
-    if (best && bin.length <= best.bin.length) continue;
-    best = {
-      id: Number(row.id) || 0,
-      bank: pickField(row, ["bank", "banka"]),
-      bin,
-      type: pickField(row, ["type", "tip"]) || "",
-      brand: pickField(row, ["brand", "marka"]) || "",
-      kind: pickField(row, ["kind", "tur", "tür"]) || "",
-    };
+  const { byBin } = await loadBinCache(baseUrl);
+  for (let length = Math.min(8, d.length); length >= 4; length--) {
+    const hit = byBin.get(d.slice(0, length));
+    if (hit) return hit;
   }
-  return best;
+  return null;
 }

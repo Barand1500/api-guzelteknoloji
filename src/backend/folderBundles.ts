@@ -1,5 +1,5 @@
 import type { RowDataPacket } from "mysql2";
-import { InputError, publicData } from "./categories.js";
+import { InputError, isPrivateCategory, publicData } from "./categories.js";
 import { initDatabase, pool, type CategoryFolderRow, type CategoryRow } from "./database.js";
 import { recordKeyUsage } from "./keyQuota.js";
 
@@ -21,7 +21,7 @@ export async function folderBundle(folderId: number, apiKey: string, baseUrl = "
     WHERE k.api_key=? AND k.active=1 LIMIT 1`, [folderId, apiKey]);
   if (!keys[0]) throw new InputError("Bu klasöre erişim için yetkili bir X-API-Key gerekli", 401);
 
-  const [[folders], [categories]] = await Promise.all([
+  const [[folders], [allCategories]] = await Promise.all([
     pool.query<BundleFolderRow[]>(`SELECT f.* FROM api_category_folders f
       JOIN api_category_folder_closure scope ON scope.descendant_id=f.id
       WHERE scope.ancestor_id=? ORDER BY f.name,f.id`, [folderId]),
@@ -29,6 +29,8 @@ export async function folderBundle(folderId: number, apiKey: string, baseUrl = "
       JOIN api_category_folder_closure scope ON scope.descendant_id=c.folder_id
       WHERE scope.ancestor_id=? AND c.active=1 ORDER BY c.name,c.id`, [folderId]),
   ]);
+  // Firma / SMTP gibi yalnızca panele ait kategoriler hiçbir anahtara dönmez
+  const categories = allCategories.filter(category => !isPrivateCategory(category));
   const byId = new Map(folders.map(folder => [folder.id, folder]));
   const pathFor = (folder: BundleFolderRow) => {
     const parts: string[] = [];
