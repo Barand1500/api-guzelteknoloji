@@ -36,7 +36,6 @@ type FormState = {
   dbUser: string;
   dbPassword: string;
   dbActive: boolean;
-  frontendPath: string;
 };
 
 const isoDay = (date: Date) => date.toISOString().slice(0, 10);
@@ -53,7 +52,6 @@ const emptyForm = (): FormState => ({
   dbUser: "",
   dbPassword: "",
   dbActive: true,
-  frontendPath: "",
 });
 
 function flag(v: string | number | boolean | null | undefined) {
@@ -74,7 +72,6 @@ function rowToForm(row: TahsilatAdminRow): FormState {
     dbUser: str(row, "dbUser"),
     dbPassword: str(row, "dbPassword"),
     dbActive: flag(row.data.dbActive),
-    frontendPath: str(row, "frontendPath"),
   };
 }
 
@@ -256,7 +253,6 @@ export default function CompaniesListPage({ token }: Props) {
           dbUser: form.dbUser.trim(),
           dbPassword,
           dbActive: form.dbActive ? "1" : "0",
-          frontendPath: form.frontendPath.trim(),
           licenseEndsAt,
         },
       });
@@ -474,7 +470,6 @@ export default function CompaniesListPage({ token }: Props) {
                 dbName: "",
                 dbUser: "",
                 dbPassword: "",
-                frontendPath: "",
                 licenseEndsAt,
               },
             };
@@ -708,13 +703,6 @@ export default function CompaniesListPage({ token }: Props) {
                           {showDbPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                         </button>
                       </div>
-                    </div>
-                    <div className="bin-field">
-                      <label>Frontend Dizin Yolu</label>
-                      <input
-                        value={form.frontendPath}
-                        onChange={(e) => setForm((f) => ({ ...f, frontendPath: e.target.value }))}
-                      />
                     </div>
                   </div>
                 ) : null}
