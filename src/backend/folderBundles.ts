@@ -20,6 +20,8 @@ export async function folderBundle(folderId: number, apiKey: string, baseUrl = "
       ON scope.ancestor_id=grant_folder.folder_id AND scope.descendant_id=?
     WHERE k.api_key=? AND k.active=1 LIMIT 1`, [folderId, apiKey]);
   if (!keys[0]) throw new InputError("Bu klasöre erişim için yetkili bir X-API-Key gerekli", 401);
+  const { companyKeyBlocked } = await import("./tahsilatAdminService.js");
+  if (await companyKeyBlocked(String(keys[0].id))) throw new InputError("Bu klasöre erişim için yetkili bir X-API-Key gerekli", 401);
 
   const [[folders], [allCategories]] = await Promise.all([
     pool.query<BundleFolderRow[]>(`SELECT f.* FROM api_category_folders f

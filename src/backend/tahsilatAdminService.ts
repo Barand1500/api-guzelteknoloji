@@ -207,6 +207,7 @@ export async function adminUpsertTahsilatRow(
   }
 
   if (resource === "bins") invalidateBinCache();
+  if (resource === "companies") invalidateCompanyAccessCache();
   await recordTahsilatChange(
     resource,
     action,
@@ -237,6 +238,48 @@ async function companyTableMeta() {
     domainCol: colByName.get(columnKey("domain")),
     columns: colByName,
   };
+}
+
+/**
+ * Firma anahtarı engelli mi? (merkezi API'ye gelen her X-API-Key isteğinde kontrol edilir)
+ * - Firma kaydı varsa: durdurulmuşsa (pasif) veya lisans süresi dolmuşsa engelli
+ * - Firma kaydı yoksa ve anahtar bir firma anahtarıysa ("Tahsilat · …"): firma silinmiş sayılır, engelli
+ * - Elle oluşturulmuş diğer anahtarlar etkilenmez
+ * Sonuç 20 sn bellekte tutulur; firma kaydı değişince sıfırlanır.
+ */
+const COMPANY_BLOCK_TTL_MS = 20_000;
+const companyBlockCache = new Map<string, { at: number; blocked: boolean }>();
+
+export function invalidateCompanyAccessCache() {
+  companyBlockCache.clear();
+}
+
+export async function companyKeyBlocked(keyId: string): Promise<boolean> {
+  const hit = companyBlockCache.get(keyId);
+  if (hit && Date.now() - hit.at < COMPANY_BLOCK_TTL_MS) return hit.blocked;
+  let blocked = false;
+  try {
+    const meta = await companyTableMeta();
+    const licenseCol = meta.columns.get(columnKey("licenseEndsAt"));
+    const licenseSelect = licenseCol ? `, ${identifier(licenseCol.sqlName || licenseCol.name)} AS licenseEndsAt` : "";
+    const [rows] = await pool.query<any[]>(
+      `SELECT active${licenseSelect} FROM ${identifier(meta.tableName)} WHERE ${identifier(meta.apiKeyIdSql)}=? LIMIT 1`,
+      [keyId],
+    );
+    if (rows[0]) {
+      const license = rows[0].licenseEndsAt ? new Date(String(rows[0].licenseEndsAt)).getTime() : NaN;
+      blocked = !rows[0].active || (Number.isFinite(license) && Date.now() > license);
+    } else {
+      const [keys] = await pool.query<any[]>("SELECT project_name FROM api_keys WHERE id=? LIMIT 1", [keyId]);
+      blocked = String(keys[0]?.project_name || "").startsWith("Tahsilat · ");
+    }
+  } catch (error) {
+    // Firma tablosu okunamazsa mevcut davranış korunur (veri akışı kesilmez); log'a yazılır
+    console.warn("[company-access] kontrol yapılamadı:", error instanceof Error ? error.message : error);
+    return false;
+  }
+  companyBlockCache.set(keyId, { at: Date.now(), blocked });
+  return blocked;
 }
 
 /** Resolve a tenant database only from a previously authenticated company API key. */
@@ -370,10 +413,22 @@ export async function adminDeleteTahsilatRow(resource: string, id: string) {
     (schema.category as { tableName?: string }).tableName || category.table_name;
   if (!tableName) throw new InputError("Tablo adı bulunamadı", 500);
 
+  // Firma siliniyorsa API anahtarı da kapatılır — yoksa silinen firmanın anahtarı veri çekmeye devam ederdi
+  if (resource === "companies") {
+    const meta = await companyTableMeta();
+    const [found] = await pool.query<any[]>(
+      `SELECT ${identifier(meta.apiKeyIdSql)} AS keyId FROM ${identifier(meta.tableName)} WHERE id=? LIMIT 1`,
+      [Number(id)],
+    );
+    const keyId = String(found[0]?.keyId || "").trim();
+    if (keyId) await pool.query("UPDATE api_keys SET active=0 WHERE id=?", [keyId]);
+  }
+
   const [result] = await pool.query<any>(
     `DELETE FROM ${identifier(tableName)} WHERE id=?`,
     [Number(id)],
   );
+  if (resource === "companies") invalidateCompanyAccessCache();
   if (!result?.affectedRows) throw new InputError("Kayıt bulunamadı veya silinemedi", 404);
   if (resource === "bins") invalidateBinCache();
   await recordTahsilatChange(

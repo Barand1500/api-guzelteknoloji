@@ -104,7 +104,12 @@ export async function apiKeyForCategory(apiKey: string, categoryId: number) {
       JOIN api_key_folders kf ON kf.folder_id=scope.ancestor_id AND kf.api_key_id=k.id
       WHERE c.id=?)
   ) LIMIT 1`, [apiKey, categoryId, categoryId]);
-  return rows[0] as { id: string } | undefined;
+  const key = rows[0] as { id: string } | undefined;
+  if (!key) return undefined;
+  // Durdurulmuş / lisansı bitmiş / silinmiş firmanın anahtarı veri alamaz (dinamik import: döngüsel bağımlılığı önler)
+  const { companyKeyBlocked } = await import("./tahsilatAdminService.js");
+  if (await companyKeyBlocked(String(key.id))) return undefined;
+  return key;
 }
 
 export async function categoryById(id: number): Promise<CategoryRow> {

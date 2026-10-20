@@ -840,3 +840,112 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Firmalar — sade modal, durdur butonu */
+.bin-icon-btn.warn {
+  background: #fff7ed;
+  color: #c2410c;
+}
+
+.firm-modal-head {
+  align-items: center;
+}
+
+.firm-modal-title {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.firm-modal-badge {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #e8f1ff, #dbeafe);
+  color: #1f6fd8;
+}
+
+.firm-modal-title h2 {
+  margin: 0;
+}
+
+.firm-modal-title p {
+  margin: 2px 0 0;
+}
+
+.firm-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.firm-chip {
+  border: 1px solid #dbe4ef;
+  background: #fff;
+  color: #334155;
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.firm-chip:hover {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #1d4ed8;
+}
+
+.firm-advanced {
+  border: 1px dashed #cbd5e1;
+  border-radius: 16px;
+  background: #fbfcfe;
+}
+
+.firm-advanced-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 0;
+  background: transparent;
+  color: #1c2b40;
+  text-align: left;
+  cursor: pointer;
+}
+
+.firm-advanced-toggle strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.firm-advanced-toggle small {
+  display: block;
+  margin-top: 2px;
+  color: #6a7c92;
+  font-size: 12px;
+}
+
+.firm-advanced-toggle svg {
+  flex-shrink: 0;
+  color: #64748b;
+  transition: transform 0.2s;
+}
+
+.firm-advanced-toggle svg.open {
+  transform: rotate(180deg);
+}
+
+.firm-advanced-body {
+  display: grid;
+  gap: 4px;
+  padding: 2px 14px 12px;
+}

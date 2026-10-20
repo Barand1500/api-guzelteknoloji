@@ -2,16 +2,16 @@ import gsap from "gsap";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Building2,
+  CalendarClock,
   Check,
+  ChevronDown,
   Copy,
-  Database,
   Eye,
   EyeOff,
-  FolderOpen,
-  Globe2,
   KeyRound,
-  List,
+  Pause,
   Pencil,
+  Play,
   Plus,
   RefreshCw,
   Trash2,
@@ -26,6 +26,8 @@ import "./binList.css";
 type FormState = {
   name: string;
   active: boolean;
+  licenseEndsAt: string;
+  // Gelişmiş (isteğe bağlı) — yalnızca merkezi API üzerinden ödeme alınacaksa gerekir
   domain: string;
   domainActive: boolean;
   dbHost: string;
@@ -35,12 +37,14 @@ type FormState = {
   dbPassword: string;
   dbActive: boolean;
   frontendPath: string;
-  licenseEndsAt: string;
 };
+
+const isoDay = (date: Date) => date.toISOString().slice(0, 10);
 
 const emptyForm = (): FormState => ({
   name: "",
   active: true,
+  licenseEndsAt: isoDay(new Date(Date.now() + 365 * 24 * 60 * 60 * 1000)),
   domain: "",
   domainActive: true,
   dbHost: "",
@@ -50,7 +54,6 @@ const emptyForm = (): FormState => ({
   dbPassword: "",
   dbActive: true,
   frontendPath: "",
-  licenseEndsAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
 });
 
 function flag(v: string | number | boolean | null | undefined) {
@@ -62,6 +65,7 @@ function rowToForm(row: TahsilatAdminRow): FormState {
   return {
     name: str(row, "name"),
     active: row.active !== false,
+    licenseEndsAt: str(row, "licenseEndsAt").slice(0, 10),
     domain: str(row, "domain"),
     domainActive: flag(row.data.domainActive),
     dbHost: str(row, "dbHost"),
@@ -71,8 +75,17 @@ function rowToForm(row: TahsilatAdminRow): FormState {
     dbPassword: str(row, "dbPassword"),
     dbActive: flag(row.data.dbActive),
     frontendPath: str(row, "frontendPath"),
-    licenseEndsAt: str(row, "licenseEndsAt").slice(0, 10),
   };
+}
+
+/** Bugünden (veya mevcut bitiş daha ilerideyse oradan) itibaren ay ekler */
+function addMonths(currentIso: string, months: number): string {
+  const today = new Date();
+  const current = currentIso ? new Date(`${currentIso}T12:00:00`) : null;
+  const base = current && !Number.isNaN(current.getTime()) && current > today ? current : today;
+  const next = new Date(base);
+  next.setMonth(next.getMonth() + months);
+  return isoDay(next);
 }
 
 type Props = { token: string };
@@ -82,7 +95,6 @@ export default function CompaniesListPage({ token }: Props) {
   const {
     rows,
     loading,
-    saving,
     error: dbError,
     setError: setDbError,
     saveRow,
@@ -96,14 +108,18 @@ export default function CompaniesListPage({ token }: Props) {
   const [form, setForm] = useState<FormState>(emptyForm);
   const [error, setError] = useState("");
   const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [pauseId, setPauseId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [keyBusyId, setKeyBusyId] = useState<string | null>(null);
   const [showDbPassword, setShowDbPassword] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const modalRef = useRef<HTMLDivElement>(null);
 
   const editingRow = editId ? rows.find((r) => r.id === editId) : null;
   const editingApiKey = editingRow ? str(editingRow, "apiKey") : "";
+  const pauseRow = pauseId ? rows.find((r) => r.id === pauseId) : null;
+  const deleteRow = deleteId ? rows.find((r) => r.id === deleteId) : null;
 
   async function copyKey(key: string, id: string) {
     if (!key) return;
@@ -130,7 +146,7 @@ export default function CompaniesListPage({ token }: Props) {
     }
   }
 
-  const anyModal = modalOpen || Boolean(deleteId);
+  const anyModal = modalOpen || Boolean(deleteId) || Boolean(pauseId);
 
   useEffect(() => {
     if (!anyModal) return;
@@ -141,7 +157,7 @@ export default function CompaniesListPage({ token }: Props) {
         { autoAlpha: 1, y: 0, scale: 1, duration: 0.26, ease: "power2.out" },
       );
     }
-  }, [anyModal, modalOpen, deleteId]);
+  }, [anyModal, modalOpen, deleteId, pauseId]);
 
   useEffect(() => {
     if (!anyModal) return;
@@ -149,6 +165,7 @@ export default function CompaniesListPage({ token }: Props) {
       if (event.key === "Escape") {
         setModalOpen(false);
         setDeleteId(null);
+        setPauseId(null);
         setEditId(null);
         setError("");
       }
@@ -166,14 +183,18 @@ export default function CompaniesListPage({ token }: Props) {
     setEditId(null);
     setForm(emptyForm());
     setShowDbPassword(false);
+    setAdvancedOpen(false);
     setError("");
     setModalOpen(true);
   }
 
   function openEdit(row: TahsilatAdminRow) {
+    const next = rowToForm(row);
     setEditId(row.id);
-    setForm(rowToForm(row));
+    setForm(next);
     setShowDbPassword(false);
+    // Daha önce bağlantı bilgisi girilmişse gelişmiş bölüm açık gelsin
+    setAdvancedOpen(Boolean(next.domain || next.dbHost || next.dbName || next.dbUser));
     setError("");
     setModalOpen(true);
   }
@@ -191,26 +212,26 @@ export default function CompaniesListPage({ token }: Props) {
       setError("Firma adı gerekli.");
       return;
     }
-    if (!domain) {
-      setError("Domain gerekli.");
-      return;
-    }
-    if (!form.dbHost.trim() || !form.dbPort.trim() || !form.dbName.trim() || !form.dbUser.trim()) {
-      setError("Veritabanı alanlarını doldurun.");
-      return;
-    }
-    if (!editId && !form.dbPassword.trim()) {
-      setError("Şifre gerekli.");
-      return;
-    }
     const dup = rows.some(
       (r) =>
         r.id !== editId &&
-        (str(r, "domain").toLocaleLowerCase("tr-TR") === domain ||
-          str(r, "name").toLocaleLowerCase("tr-TR") === name.toLocaleLowerCase("tr-TR")),
+        (str(r, "name").toLocaleLowerCase("tr-TR") === name.toLocaleLowerCase("tr-TR") ||
+          (domain && str(r, "domain").toLocaleLowerCase("tr-TR") === domain)),
     );
     if (dup) {
       setError("Bu firma adı veya domain zaten var.");
+      return;
+    }
+    // Gelişmiş bölüm kısmen doldurulmuşsa eksik bırakılmasın
+    const anyDb = [form.dbHost, form.dbName, form.dbUser].some((v) => v.trim());
+    if (anyDb && (!form.dbHost.trim() || !form.dbName.trim() || !form.dbUser.trim() || !form.dbPort.trim())) {
+      setError("Veritabanı bilgilerini ya tamamen doldurun ya da boş bırakın.");
+      setAdvancedOpen(true);
+      return;
+    }
+    if (anyDb && !editId && !form.dbPassword.trim()) {
+      setError("Veritabanı şifresi gerekli.");
+      setAdvancedOpen(true);
       return;
     }
     let dbPassword = form.dbPassword;
@@ -219,12 +240,12 @@ export default function CompaniesListPage({ token }: Props) {
     }
     const licenseEndsAt = form.licenseEndsAt
       ? new Date(`${form.licenseEndsAt}T23:59:59`).toISOString()
-      : new Date().toISOString();
+      : "";
     setBusy(true);
     try {
       await saveRow({
         id: editId || `new-${Date.now()}`,
-        active: form.active,
+        active: editId ? form.active : true,
         data: {
           name,
           domain,
@@ -248,9 +269,38 @@ export default function CompaniesListPage({ token }: Props) {
     }
   }
 
+  async function confirmPause() {
+    if (!pauseRow) return;
+    setBusy(true);
+    try {
+      // Yalnızca durum değişir (veri alanlarına dokunulmaz)
+      await saveRow({ id: pauseRow.id, active: pauseRow.active === false, data: {} });
+      setPauseId(null);
+      setDbError("");
+    } catch (err) {
+      setDbError(err instanceof Error ? err.message : "Durum değiştirilemedi.");
+      setPauseId(null);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function confirmDelete() {
+    if (!deleteId) return;
+    setBusy(true);
+    try {
+      await removeRow(deleteId);
+      setDeleteId(null);
+    } catch (err) {
+      setDbError(err instanceof Error ? err.message : "Silme başarısız.");
+      setDeleteId(null);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const tableColumns: TahsilatTableColumn<TahsilatAdminRow>[] = [
     { id: "name", label: "Firma Adı", accessor: (r) => str(r, "name") },
-    { id: "domain", label: "Domain", mono: true, accessor: (r) => str(r, "domain") },
     {
       id: "apiKey",
       label: "API Key",
@@ -292,8 +342,9 @@ export default function CompaniesListPage({ token }: Props) {
     {
       id: "license",
       label: "Lisans",
-      accessor: (r) => licenseBadge(str(r, "licenseEndsAt")).label,
+      accessor: (r) => (r.active === false ? "Durduruldu" : licenseBadge(str(r, "licenseEndsAt")).label),
       render: (row) => {
+        if (row.active === false) return <span className="firm-lic tone-none">Durduruldu</span>;
         const lic = licenseBadge(str(row, "licenseEndsAt"));
         return <span className={`firm-lic tone-${lic.tone}`}>{lic.label}</span>;
       },
@@ -301,11 +352,11 @@ export default function CompaniesListPage({ token }: Props) {
     {
       id: "status",
       label: "Durum",
-      accessor: (r) => (r.active !== false ? "Aktif" : "Pasif"),
+      accessor: (r) => (r.active !== false ? "Aktif" : "Durduruldu"),
       render: (row) => (
         <span className={`vpos-status ${row.active !== false ? "on" : "off"}`}>
-          {row.active !== false ? <Check size={14} strokeWidth={2.4} /> : null}
-          {row.active !== false ? "Aktif" : "Pasif"}
+          {row.active !== false ? <Check size={14} strokeWidth={2.4} /> : <Pause size={13} strokeWidth={2.4} />}
+          {row.active !== false ? "Aktif" : "Durduruldu"}
         </span>
       ),
     },
@@ -316,34 +367,42 @@ export default function CompaniesListPage({ token }: Props) {
       filterable: false,
       align: "right",
       accessor: () => "",
-      render: (row) => (
-        <div className="bin-actions">
-          <button type="button" className="bin-icon-btn success" onClick={() => openEdit(row)}>
-            <List size={16} />
-          </button>
-          <button type="button" className="bin-icon-btn" onClick={() => openEdit(row)}>
-            <Pencil size={16} />
-          </button>
-          <button type="button" className="bin-icon-btn danger" onClick={() => setDeleteId(row.id)}>
-            <Trash2 size={16} />
-          </button>
-        </div>
-      ),
+      render: (row) => {
+        const running = row.active !== false;
+        return (
+          <div className="bin-actions">
+            <button
+              type="button"
+              className={`bin-icon-btn ${running ? "warn" : "success"}`}
+              title={running ? "Durdur — lisans ve veri akışı durur" : "Başlat"}
+              aria-label={running ? "Firmayı durdur" : "Firmayı başlat"}
+              onClick={() => setPauseId(row.id)}
+            >
+              {running ? <Pause size={16} /> : <Play size={16} />}
+            </button>
+            <button
+              type="button"
+              className="bin-icon-btn"
+              title="Düzenle"
+              aria-label="Düzenle"
+              onClick={() => openEdit(row)}
+            >
+              <Pencil size={16} />
+            </button>
+            <button
+              type="button"
+              className="bin-icon-btn danger"
+              title="Sil"
+              aria-label="Sil"
+              onClick={() => setDeleteId(row.id)}
+            >
+              <Trash2 size={16} />
+            </button>
+          </div>
+        );
+      },
     },
   ];
-
-  async function confirmDelete() {
-    if (!deleteId) return;
-    setBusy(true);
-    try {
-      await removeRow(deleteId);
-      setDeleteId(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Silme başarısız.");
-    } finally {
-      setBusy(false);
-    }
-  }
 
   return (
     <div className="bin-page">
@@ -366,7 +425,8 @@ export default function CompaniesListPage({ token }: Props) {
 
       <p className="bin-hint">
         AnyPay → API Ayarları → «Güzel Teknoloji merkezi API» alanına aşağıdaki <strong>API Key</strong>’i
-        kopyalayın. Yol: <code>https://api.guzelteknoloji.com/v1/tahsilat</code>
+        kopyalayın. Yol: <code>https://api.guzelteknoloji.com/v1/tahsilat</code>. Firma{" "}
+        <strong>durdurulduğunda</strong>, silindiğinde veya lisansı bittiğinde anahtar veri vermeyi bırakır.
       </p>
 
       {dbError ? (
@@ -379,27 +439,24 @@ export default function CompaniesListPage({ token }: Props) {
         rows={tableRows}
         columns={tableColumns}
         getRowId={(r) => r.id}
-        storageKey="tahsilat-companies"
-        searchPlaceholder="Firma veya domain ara…"
+        storageKey="tahsilat-companies-v2"
+        searchPlaceholder="Firma ara…"
         loading={loading}
         emptyTitle="Henüz firma yok"
-        emptyHint="Yeni Firma ile ekleyin. Excel yalnızca ad, domain ve lisans tarihi içerir (DB bilgisi yok)."
+        emptyHint="Yeni Firma ile ekleyin: firma adı ve lisans bitiş tarihi yeterli, API Key otomatik üretilir."
         exportFileName="firmalar"
         excelImport={{
-          title: "Firma Excel içe aktar (güvenli alanlar)",
+          title: "Firma Excel içe aktar",
           templateFileName: "firmalar-sablon.xlsx",
           columns: [
             { key: "name", label: "Firma Adı", required: true },
-            { key: "domain", label: "Domain", required: true },
-            { key: "licenseEndsAt", label: "Lisans Bitiş", aliases: ["lisans", "license"] },
+            { key: "licenseEndsAt", label: "Lisans Bitiş", aliases: ["lisans", "license"], required: false },
           ],
           validateRow: (cells) => {
             if (!cells.name.trim()) return "Firma adı gerekli";
-            if (!cells.domain.trim()) return "Domain gerekli";
             return null;
           },
           mapRow: (cells, index) => {
-            const domain = cells.domain.trim().toLocaleLowerCase("tr-TR");
             const licenseRaw = cells.licenseEndsAt.trim();
             const licenseEndsAt = licenseRaw
               ? new Date(`${licenseRaw.slice(0, 10)}T23:59:59`).toISOString()
@@ -409,7 +466,7 @@ export default function CompaniesListPage({ token }: Props) {
               active: true,
               data: {
                 name: cells.name.trim(),
-                domain,
+                domain: "",
                 domainActive: "1",
                 dbActive: "1",
                 dbHost: "",
@@ -423,12 +480,12 @@ export default function CompaniesListPage({ token }: Props) {
             };
           },
           onConfirm: async (imported) => {
-            const existing = new Set(rows.map((r) => str(r, "domain").toLocaleLowerCase("tr-TR")));
+            const existing = new Set(rows.map((r) => str(r, "name").toLocaleLowerCase("tr-TR")));
             const fresh = imported.filter(
-              (r) => !existing.has(str(r, "domain").toLocaleLowerCase("tr-TR")),
+              (r) => !existing.has(str(r, "name").toLocaleLowerCase("tr-TR")),
             );
             if (!fresh.length) {
-              throw new Error("İçe aktarılacak yeni firma yok (domain zaten kayıtlı).");
+              throw new Error("İçe aktarılacak yeni firma yok (firma adları zaten kayıtlı).");
             }
             await persistBulk(fresh);
             setDbError("");
@@ -439,23 +496,27 @@ export default function CompaniesListPage({ token }: Props) {
       {modalOpen ? (
         <div className="bin-modal-overlay" role="presentation">
           <div ref={modalRef} className="bin-modal firm-modal" role="dialog" aria-modal="true">
-            <div className="bin-modal-head">
-              <div>
-                <h2>{editId ? "Firma Düzenle" : "Yeni Firma"}</h2>
-                <p>Firma, domain ve veritabanı bilgilerini birlikte girin.</p>
+            <div className="bin-modal-head firm-modal-head">
+              <div className="firm-modal-title">
+                <span className="firm-modal-badge">
+                  <Building2 size={22} />
+                </span>
+                <div>
+                  <h2>{editId ? "Firmayı Düzenle" : "Yeni Firma"}</h2>
+                  <p>
+                    {editId
+                      ? "Firma adı, lisans süresi ve durumunu yönetin."
+                      : "Firma adı ve lisans süresi yeterli. API Key kaydedince otomatik üretilir."}
+                  </p>
+                </div>
               </div>
-              <button type="button" className="bin-modal-close" onClick={closeModal}>
+              <button type="button" className="bin-modal-close" onClick={closeModal} aria-label="Kapat">
                 <X size={18} />
               </button>
             </div>
+
             <div className="bin-modal-body firm-modal-body">
               <section className="firm-section">
-                <header>
-                  <span className="firm-section-icon">
-                    <Building2 size={18} />
-                  </span>
-                  <h3>Firma Bilgileri</h3>
-                </header>
                 <div className="bin-field">
                   <label>
                     Firma Adı <em>*</em>
@@ -463,170 +524,65 @@ export default function CompaniesListPage({ token }: Props) {
                   <input
                     value={form.name}
                     onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+                    placeholder="Örn. Güzel Teknoloji"
                     autoFocus
                   />
                 </div>
                 <div className="bin-field">
-                  <label>Lisans Bitiş</label>
+                  <label>
+                    <CalendarClock size={14} style={{ display: "inline", marginRight: 6, verticalAlign: -2 }} />
+                    Lisans Bitiş
+                  </label>
                   <input
                     type="date"
                     value={form.licenseEndsAt}
                     onChange={(e) => setForm((f) => ({ ...f, licenseEndsAt: e.target.value }))}
                   />
-                </div>
-                <div className="vpos-active-row">
-                  <div>
-                    <strong>Firma Aktif</strong>
-                    <p>Firma sistemde aktif olarak görünsün.</p>
+                  <div className="firm-chips">
+                    {[
+                      { label: "+1 ay", months: 1 },
+                      { label: "+3 ay", months: 3 },
+                      { label: "+6 ay", months: 6 },
+                      { label: "+1 yıl", months: 12 },
+                    ].map((chip) => (
+                      <button
+                        key={chip.label}
+                        type="button"
+                        className="firm-chip"
+                        onClick={() =>
+                          setForm((f) => ({ ...f, licenseEndsAt: addMonths(f.licenseEndsAt, chip.months) }))
+                        }
+                      >
+                        {chip.label}
+                      </button>
+                    ))}
                   </div>
-                  <button
-                    type="button"
-                    className={`vpos-switch ${form.active ? "on" : ""}`}
-                    role="switch"
-                    aria-checked={form.active}
-                    onClick={() => setForm((f) => ({ ...f, active: !f.active }))}
-                  >
-                    <span />
-                  </button>
                 </div>
               </section>
 
-              <section className="firm-section">
-                <header>
-                  <span className="firm-section-icon">
-                    <Globe2 size={18} />
-                  </span>
-                  <h3>Domain Ayarları</h3>
-                </header>
-                <div className="bin-field">
-                  <label>
-                    Domain <em>*</em>
-                  </label>
-                  <input
-                    value={form.domain}
-                    onChange={(e) => setForm((f) => ({ ...f, domain: e.target.value }))}
-                  />
-                </div>
-                <div className="vpos-active-row">
-                  <div>
-                    <strong>Domain Aktif</strong>
-                    <p>Bu domain üzerinden gelen istekler yönlendirilsin.</p>
-                  </div>
-                  <button
-                    type="button"
-                    className={`vpos-switch ${form.domainActive ? "on" : ""}`}
-                    role="switch"
-                    aria-checked={form.domainActive}
-                    onClick={() => setForm((f) => ({ ...f, domainActive: !f.domainActive }))}
-                  >
-                    <span />
-                  </button>
-                </div>
-              </section>
-
-              <section className="firm-section">
-                <header>
-                  <span className="firm-section-icon">
-                    <Database size={18} />
-                  </span>
-                  <h3>Veritabanı Bağlantısı</h3>
-                </header>
-                <div className="bin-field-row">
-                  <div className="bin-field">
-                    <label>
-                      Host <em>*</em>
-                    </label>
-                    <input
-                      value={form.dbHost}
-                      onChange={(e) => setForm((f) => ({ ...f, dbHost: e.target.value }))}
-                    />
-                  </div>
-                  <div className="bin-field">
-                    <label>
-                      Port <em>*</em>
-                    </label>
-                    <input
-                      value={form.dbPort}
-                      onChange={(e) => setForm((f) => ({ ...f, dbPort: e.target.value }))}
-                    />
-                  </div>
-                </div>
-                <div className="bin-field-row">
-                  <div className="bin-field">
-                    <label>
-                      Veritabanı Adı <em>*</em>
-                    </label>
-                    <input
-                      value={form.dbName}
-                      onChange={(e) => setForm((f) => ({ ...f, dbName: e.target.value }))}
-                    />
-                  </div>
-                  <div className="bin-field">
-                    <label>
-                      Kullanıcı Adı <em>*</em>
-                    </label>
-                    <input
-                      value={form.dbUser}
-                      onChange={(e) => setForm((f) => ({ ...f, dbUser: e.target.value }))}
-                    />
-                  </div>
-                </div>
-                <div className="bin-field">
-                  <label>
-                    Şifre {!editId ? <em>*</em> : null}
-                  </label>
-                  <div className="firm-password-field">
-                    <input
-                      type={showDbPassword ? "text" : "password"}
-                      value={form.dbPassword}
-                      onChange={(e) => setForm((f) => ({ ...f, dbPassword: e.target.value }))}
-                      placeholder={editId ? "Değiştirmek için yazın" : "••••••••"}
-                      autoComplete="new-password"
-                    />
+              {editId ? (
+                <section className="firm-section">
+                  <div className="vpos-active-row">
+                    <div>
+                      <strong>{form.active ? "Firma çalışıyor" : "Firma durduruldu"}</strong>
+                      <p>
+                        {form.active
+                          ? "Kapatırsanız lisans durur ve API anahtarı veri vermeyi bırakır."
+                          : "Açtığınızda lisans devam eder ve veri akışı yeniden başlar."}
+                      </p>
+                    </div>
                     <button
                       type="button"
-                      className="firm-password-toggle"
-                      aria-label={showDbPassword ? "Şifreyi gizle" : "Şifreyi göster"}
-                      title={showDbPassword ? "Şifreyi gizle" : "Şifreyi göster"}
-                      aria-pressed={showDbPassword}
-                      onClick={() => setShowDbPassword((visible) => !visible)}
+                      className={`vpos-switch ${form.active ? "on" : ""}`}
+                      role="switch"
+                      aria-checked={form.active}
+                      onClick={() => setForm((f) => ({ ...f, active: !f.active }))}
                     >
-                      {showDbPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                      <span />
                     </button>
                   </div>
-                </div>
-                <div className="vpos-active-row">
-                  <div>
-                    <strong>Veritabanı Bağlantısı Aktif</strong>
-                    <p>Bu veritabanı bağlantısı aktif olarak kullanılsın.</p>
-                  </div>
-                  <button
-                    type="button"
-                    className={`vpos-switch ${form.dbActive ? "on" : ""}`}
-                    role="switch"
-                    aria-checked={form.dbActive}
-                    onClick={() => setForm((f) => ({ ...f, dbActive: !f.dbActive }))}
-                  >
-                    <span />
-                  </button>
-                </div>
-              </section>
-
-              <section className="firm-section">
-                <header>
-                  <span className="firm-section-icon">
-                    <FolderOpen size={18} />
-                  </span>
-                  <h3>Sunucu Dizini</h3>
-                </header>
-                <div className="bin-field">
-                  <label>Frontend Dizin Yolu</label>
-                  <input
-                    value={form.frontendPath}
-                    onChange={(e) => setForm((f) => ({ ...f, frontendPath: e.target.value }))}
-                  />
-                </div>
-              </section>
+                </section>
+              ) : null}
 
               {editId ? (
                 <section className="firm-section">
@@ -674,17 +630,101 @@ export default function CompaniesListPage({ token }: Props) {
                     </button>
                   )}
                 </section>
-              ) : (
-                <p className="bank-logo-hint">
-                  Kaydettikten sonra bu firma için otomatik API Key üretilir.
-                </p>
-              )}
+              ) : null}
+
+              <section className="firm-advanced">
+                <button
+                  type="button"
+                  className="firm-advanced-toggle"
+                  aria-expanded={advancedOpen}
+                  onClick={() => setAdvancedOpen((v) => !v)}
+                >
+                  <span>
+                    <strong>Gelişmiş — merkezi ödeme bağlantısı</strong>
+                    <small>İsteğe bağlı. Yalnızca ödemeler merkezi API üzerinden alınacaksa gerekir.</small>
+                  </span>
+                  <ChevronDown size={18} className={advancedOpen ? "open" : ""} />
+                </button>
+                {advancedOpen ? (
+                  <div className="firm-advanced-body">
+                    <div className="bin-field">
+                      <label>Domain</label>
+                      <input
+                        value={form.domain}
+                        onChange={(e) => setForm((f) => ({ ...f, domain: e.target.value }))}
+                        placeholder="tahsilat.firma.com"
+                      />
+                    </div>
+                    <div className="bin-field-row">
+                      <div className="bin-field">
+                        <label>Veritabanı Host</label>
+                        <input
+                          value={form.dbHost}
+                          onChange={(e) => setForm((f) => ({ ...f, dbHost: e.target.value }))}
+                        />
+                      </div>
+                      <div className="bin-field">
+                        <label>Port</label>
+                        <input
+                          value={form.dbPort}
+                          onChange={(e) => setForm((f) => ({ ...f, dbPort: e.target.value }))}
+                        />
+                      </div>
+                    </div>
+                    <div className="bin-field-row">
+                      <div className="bin-field">
+                        <label>Veritabanı Adı</label>
+                        <input
+                          value={form.dbName}
+                          onChange={(e) => setForm((f) => ({ ...f, dbName: e.target.value }))}
+                        />
+                      </div>
+                      <div className="bin-field">
+                        <label>Kullanıcı Adı</label>
+                        <input
+                          value={form.dbUser}
+                          onChange={(e) => setForm((f) => ({ ...f, dbUser: e.target.value }))}
+                        />
+                      </div>
+                    </div>
+                    <div className="bin-field">
+                      <label>Şifre</label>
+                      <div className="firm-password-field">
+                        <input
+                          type={showDbPassword ? "text" : "password"}
+                          value={form.dbPassword}
+                          onChange={(e) => setForm((f) => ({ ...f, dbPassword: e.target.value }))}
+                          placeholder={editId ? "Değiştirmek için yazın" : "••••••••"}
+                          autoComplete="new-password"
+                        />
+                        <button
+                          type="button"
+                          className="firm-password-toggle"
+                          aria-label={showDbPassword ? "Şifreyi gizle" : "Şifreyi göster"}
+                          title={showDbPassword ? "Şifreyi gizle" : "Şifreyi göster"}
+                          aria-pressed={showDbPassword}
+                          onClick={() => setShowDbPassword((visible) => !visible)}
+                        >
+                          {showDbPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                        </button>
+                      </div>
+                    </div>
+                    <div className="bin-field">
+                      <label>Frontend Dizin Yolu</label>
+                      <input
+                        value={form.frontendPath}
+                        onChange={(e) => setForm((f) => ({ ...f, frontendPath: e.target.value }))}
+                      />
+                    </div>
+                  </div>
+                ) : null}
+              </section>
 
               {error ? <span className="bin-modal-error">{error}</span> : null}
             </div>
             <div className="bin-modal-foot">
               <button type="button" className="primary" onClick={() => void onSave()} disabled={busy}>
-                Kaydet
+                {busy ? "Kaydediliyor…" : "Kaydet"}
               </button>
               <button type="button" className="ghost" onClick={closeModal}>
                 Vazgeç
@@ -694,23 +734,66 @@ export default function CompaniesListPage({ token }: Props) {
         </div>
       ) : null}
 
-      {deleteId ? (
+      {pauseRow ? (
         <div className="bin-modal-overlay" role="presentation">
           <div
             ref={modalRef}
             className="bin-modal"
             role="dialog"
             aria-modal="true"
-            style={{ width: "min(400px, 100%)" }}
+            style={{ width: "min(440px, 100%)" }}
+          >
+            <div className="bin-modal-head">
+              <div>
+                <h2>{pauseRow.active === false ? "Firma başlatılsın mı?" : "Firma durdurulsun mu?"}</h2>
+                <p>{str(pauseRow, "name")}</p>
+              </div>
+              <button type="button" className="bin-modal-close" onClick={() => setPauseId(null)} aria-label="Kapat">
+                <X size={18} />
+              </button>
+            </div>
+            <div className="bin-modal-body">
+              <p className="bank-logo-hint">
+                {pauseRow.active === false
+                  ? "Lisans kaldığı yerden devam eder ve firmanın API anahtarı yeniden veri vermeye başlar."
+                  : "Lisans durur ve firmanın API anahtarı veri vermeyi bırakır; AnyPay tarafında merkezi veriler gelmez. İstediğiniz zaman yeniden başlatabilirsiniz."}
+              </p>
+            </div>
+            <div className="bin-modal-foot">
+              <button type="button" className="primary" onClick={() => void confirmPause()} disabled={busy}>
+                {pauseRow.active === false ? "Başlat" : "Durdur"}
+              </button>
+              <button type="button" className="ghost" onClick={() => setPauseId(null)}>
+                Vazgeç
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {deleteRow ? (
+        <div className="bin-modal-overlay" role="presentation">
+          <div
+            ref={modalRef}
+            className="bin-modal"
+            role="dialog"
+            aria-modal="true"
+            style={{ width: "min(440px, 100%)" }}
           >
             <div className="bin-modal-head">
               <div>
                 <h2>Firma silinsin mi?</h2>
-                <p>Veritabanından kaldırılacak.</p>
+                <p>{str(deleteRow, "name")}</p>
               </div>
-              <button type="button" className="bin-modal-close" onClick={() => setDeleteId(null)}>
+              <button type="button" className="bin-modal-close" onClick={() => setDeleteId(null)} aria-label="Kapat">
                 <X size={18} />
               </button>
+            </div>
+            <div className="bin-modal-body">
+              <p className="bank-logo-hint">
+                Firma kaydı silinir ve API anahtarı kapatılır; bu anahtarla artık veri alınamaz. Geçici olarak
+                kapatmak istiyorsanız silmek yerine <strong>Durdur</strong>’u kullanın.
+              </p>
             </div>
             <div className="bin-modal-foot">
               <button type="button" className="primary" onClick={() => void confirmDelete()} disabled={busy}>
