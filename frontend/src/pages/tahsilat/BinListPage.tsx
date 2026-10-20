@@ -229,7 +229,6 @@ export default function BinListPage({ token }: Props) {
             />
             BIN Listesi
           </h1>
-          <p>Kart BIN numaralarını görüntüleyin ve yönetin (merkez DB)</p>
         </div>
         <button type="button" className="bin-add" onClick={openCreate} disabled={loading || saving}>
           <Plus size={18} />

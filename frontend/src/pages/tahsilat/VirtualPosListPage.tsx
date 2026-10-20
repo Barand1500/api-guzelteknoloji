@@ -187,7 +187,6 @@ export default function VirtualPosListPage({ token }: Props) {
             />
             Ana Sanal Poslar
           </h1>
-          <p>Sanal pos tanımlarını görüntüleyin ve yönetin (merkez DB)</p>
         </div>
         <button type="button" className="bin-add" onClick={openCreate} disabled={loading || saving}>
           <Plus size={18} />

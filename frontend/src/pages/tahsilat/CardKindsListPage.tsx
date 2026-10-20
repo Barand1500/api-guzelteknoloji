@@ -11,7 +11,6 @@ export default function CardKindsListPage({ token }: Props) {
       storageKey="tahsilat-card-kinds"
       exportFileName="kart-turleri"
       title="Kart Türleri"
-      subtitle="Kart türlerini görüntüleyin ve yönetin"
       titleIcon={<Tag size={26} strokeWidth={2} />}
       addLabel="Yeni Kart Türü"
       columnLabel="Kart Türü"

@@ -182,7 +182,6 @@ export default function CurrenciesListPage({ token }: Props) {
             />
             Para Birimleri
           </h1>
-          <p>Para birimlerini görüntüleyin ve yönetin (merkez DB)</p>
         </div>
         <button type="button" className="bin-add" onClick={openCreate} disabled={loading}>
           <Plus size={18} />

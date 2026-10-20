@@ -243,7 +243,6 @@ export default function BanksListPage({ token }: Props) {
             />
             Bankalar
           </h1>
-          <p>Tanımlı bankaları görüntüleyin ve yönetin (merkez DB)</p>
         </div>
         <button type="button" className="bin-add" onClick={openCreate} disabled={loading || saving}>
           <Plus size={18} />

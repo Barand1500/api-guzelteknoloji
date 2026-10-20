@@ -504,7 +504,6 @@ export default function LocationsListPage({ token }: Props) {
             />
             Lokasyonlar
           </h1>
-          <p>Ülke, şehir, ilçe ve mahalleleri tek tabloda yönetin</p>
         </div>
         <div className="bin-head-actions">
           <button type="button" className="bin-add secondary" onClick={() => openCreate("Ülke")} disabled={loading}>

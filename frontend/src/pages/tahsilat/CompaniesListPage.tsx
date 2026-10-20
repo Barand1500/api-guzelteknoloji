@@ -357,7 +357,6 @@ export default function CompaniesListPage({ token }: Props) {
             />
             Firmalar
           </h1>
-          <p>Firma kaydı oluşunca API Key üretilir — AnyPay’e bu anahtarı yapıştırın</p>
         </div>
         <button type="button" className="bin-add" onClick={openCreate} disabled={loading}>
           <Plus size={18} />

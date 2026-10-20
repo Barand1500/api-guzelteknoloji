@@ -151,7 +151,6 @@ export default function OverviewPage({ token }: Props) {
       <div className="bin-page-head overview-head">
         <div className="bin-page-head-copy">
           <h1>Hoş geldiniz</h1>
-          <p>{loading ? "İstatistikler yükleniyor…" : "Sistem genel istatistiklerine genel bakış"}</p>
         </div>
       </div>
 

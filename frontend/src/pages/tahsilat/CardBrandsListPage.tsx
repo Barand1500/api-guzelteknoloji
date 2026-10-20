@@ -209,7 +209,6 @@ export default function CardBrandsListPage({ token }: Props) {
             />
             Kart Markaları
           </h1>
-          <p>Kart markalarını görüntüleyin ve yönetin</p>
         </div>
         <button type="button" className="bin-add" onClick={openCreate}>
           <Plus size={18} />

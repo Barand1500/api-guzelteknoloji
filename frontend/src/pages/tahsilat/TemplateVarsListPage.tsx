@@ -239,7 +239,6 @@ export default function TemplateVarsListPage({ token }: Props) {
             />
             Şablon Değişkenleri
           </h1>
-          <p>E-posta ve SMS şablon değişkenlerini yönetin (merkez DB)</p>
         </div>
         <button type="button" className="bin-add" onClick={openCreate} disabled={loading}>
           <Plus size={18} />

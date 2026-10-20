@@ -11,7 +11,6 @@ type Props = {
   resource: TahsilatResource;
   storageKey: string;
   title: string;
-  subtitle: string;
   titleIcon: ReactNode;
   addLabel: string;
   columnLabel: string;
@@ -29,7 +28,6 @@ export default function NamedMetaListPage({
   resource,
   storageKey,
   title,
-  subtitle,
   titleIcon,
   addLabel,
   columnLabel,
@@ -192,7 +190,6 @@ export default function NamedMetaListPage({
             <span style={{ display: "inline", marginRight: 10, verticalAlign: -4 }}>{titleIcon}</span>
             {title}
           </h1>
-          <p>{subtitle}</p>
         </div>
         <button type="button" className="bin-add" onClick={openCreate} disabled={loading || saving}>
           <Plus size={18} />

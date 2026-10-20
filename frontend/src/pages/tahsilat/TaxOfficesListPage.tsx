@@ -189,7 +189,6 @@ export default function TaxOfficesListPage({ token }: Props) {
             />
             Vergi Daireleri
           </h1>
-          <p>Vergi dairelerini görüntüleyin ve yönetin (merkez DB)</p>
         </div>
         <button type="button" className="bin-add" onClick={openCreate} disabled={loading}>
           <Plus size={18} />
