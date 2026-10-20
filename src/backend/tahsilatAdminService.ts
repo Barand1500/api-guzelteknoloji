@@ -394,7 +394,7 @@ export async function adminBulkUpsertTahsilat(
   if (!Array.isArray(inputRows) || !inputRows.length) {
     throw new InputError("En az bir satır gerekli");
   }
-  if (inputRows.length > 20000) throw new InputError("En fazla 20000 satır");
+  if (inputRows.length > 100000) throw new InputError("En fazla 100000 satır");
   if (isTahsilatResource(resource) && inputRows.every((r) => r && r.id == null)) {
     await bulkInsertTahsilatRows(resource, inputRows);
   } else {

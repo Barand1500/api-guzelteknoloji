@@ -87,7 +87,6 @@ const RESOURCE_META: Record<Exclude<TahsilatResource, "bins">, { name: string; s
     slug: "provinces",
     columns: [
       { name: "name", fieldType: "text" },
-      { name: "plateCode", fieldType: "text" },
       { name: "country", fieldType: "text" },
       { name: "countryId", fieldType: "integer" },
     ],
@@ -110,6 +109,7 @@ const RESOURCE_META: Record<Exclude<TahsilatResource, "bins">, { name: string; s
       { name: "districtId", fieldType: "integer" },
       { name: "province", fieldType: "text" },
       { name: "provinceId", fieldType: "integer" },
+      { name: "postalCode", fieldType: "text" },
     ],
   },
   "card-types": {

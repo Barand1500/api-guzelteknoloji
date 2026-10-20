@@ -124,8 +124,9 @@ export function ExcelImportModal<T>({
           for (const col of columns) {
             cells[col.key] = pickCell(raw, col);
           }
+          // Sadece required: true olanlar zorunlu (eski davranış opsiyonelleri de zorunlu sayıyordu)
           const missing = columns
-            .filter((c) => c.required !== false && !cells[c.key])
+            .filter((c) => c.required === true && !cells[c.key])
             .map((c) => c.label);
           let reason: string | null = missing.length
             ? `Eksik: ${missing.join(", ")}`

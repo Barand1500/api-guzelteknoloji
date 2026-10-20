@@ -24,7 +24,7 @@ type LocRow = {
   city: string;
   district: string;
   neighborhood: string;
-  plateCode: string;
+  postalCode: string;
 };
 
 type FormState = {
@@ -33,7 +33,7 @@ type FormState = {
   city: string;
   district: string;
   neighborhood: string;
-  plateCode: string;
+  postalCode: string;
   active: boolean;
 };
 
@@ -43,7 +43,7 @@ const emptyForm: FormState = {
   city: "",
   district: "",
   neighborhood: "",
-  plateCode: "",
+  postalCode: "",
   active: true,
 };
 
@@ -177,7 +177,7 @@ export default function LocationsListPage({ token }: Props) {
         city: "",
         district: "",
         neighborhood: "",
-        plateCode: "",
+        postalCode: "",
       });
     }
 
@@ -194,7 +194,7 @@ export default function LocationsListPage({ token }: Props) {
         city,
         district: "",
         neighborhood: "",
-        plateCode: str(p, "plateCode"),
+        postalCode: "",
       });
     }
 
@@ -215,7 +215,7 @@ export default function LocationsListPage({ token }: Props) {
         city: provinceName || (prov ? str(prov, "name") : ""),
         district,
         neighborhood: "",
-        plateCode: prov ? str(prov, "plateCode") : "",
+        postalCode: "",
       });
     }
 
@@ -245,7 +245,7 @@ export default function LocationsListPage({ token }: Props) {
         city: provName || (prov ? str(prov, "name") : ""),
         district: districtName || (dist ? str(dist, "name") : ""),
         neighborhood,
-        plateCode: prov ? str(prov, "plateCode") : "",
+        postalCode: str(n, "postalCode"),
       });
     }
 
@@ -301,7 +301,7 @@ export default function LocationsListPage({ token }: Props) {
       city: row.city,
       district: row.district,
       neighborhood: row.neighborhood,
-      plateCode: row.plateCode,
+      postalCode: row.postalCode,
       active: row.active,
     });
     setError("");
@@ -326,7 +326,7 @@ export default function LocationsListPage({ token }: Props) {
     const city = form.city.trim();
     const district = form.district.trim();
     const neighborhood = form.neighborhood.trim();
-    const plateCode = form.plateCode.replace(/\D/g, "").slice(0, 2);
+    const postalCode = form.postalCode.replace(/\D/g, "").slice(0, 10);
 
     if (form.level === "Ülke" && !countryName) {
       setError("Ülke adı gerekli.");
@@ -370,7 +370,6 @@ export default function LocationsListPage({ token }: Props) {
           active: form.active,
           data: {
             name: city,
-            plateCode,
             country: country.name,
             countryId: Number(country.id) || 0,
           },
@@ -406,6 +405,7 @@ export default function LocationsListPage({ token }: Props) {
             districtId: did,
             province: city,
             provinceId: pid,
+            postalCode,
           },
         };
         if (editRow) await updateTahsilatRow(token, "neighborhoods", editRow.id, payload);
@@ -447,10 +447,10 @@ export default function LocationsListPage({ token }: Props) {
     { id: "district", label: "İlçe", accessor: (r) => r.district || "—" },
     { id: "neighborhood", label: "Mahalle", accessor: (r) => r.neighborhood || "—" },
     {
-      id: "plateCode",
-      label: "Plaka",
+      id: "postalCode",
+      label: "Posta Kodu",
       mono: true,
-      accessor: (r) => r.plateCode || "—",
+      accessor: (r) => r.postalCode || "—",
     },
     {
       id: "status",
@@ -601,7 +601,11 @@ export default function LocationsListPage({ token }: Props) {
             { key: "city", label: "Şehir", aliases: ["il", "il adı", "şehir adı"], required: true },
             { key: "district", label: "İlçe", aliases: ["ilçe", "ilçe adı"] },
             { key: "neighborhood", label: "Mahalle", aliases: ["mahalle adı"] },
-            { key: "plateCode", label: "Plaka", aliases: ["plaka kodu"] },
+            {
+              key: "postalCode",
+              label: "Posta Kodu",
+              aliases: ["posta kodu", "postakodu", "zip", "pk"],
+            },
           ],
           validateRow: (cells) => (!cells.city.trim() ? "Şehir gerekli" : null),
           mapRow: (cells) => ({
@@ -618,7 +622,7 @@ export default function LocationsListPage({ token }: Props) {
             city: cells.city.trim(),
             district: cells.district.trim(),
             neighborhood: cells.neighborhood.trim(),
-            plateCode: cells.plateCode.replace(/\D/g, "").slice(0, 2),
+            postalCode: cells.postalCode.replace(/\D/g, "").slice(0, 10),
           }),
           onConfirm: async (imported) => {
             // Ülke → şehir → ilçe → mahalle zinciri
@@ -646,7 +650,6 @@ export default function LocationsListPage({ token }: Props) {
                   active: true,
                   data: {
                     name: row.city,
-                    plateCode: row.plateCode,
                     country: countryName,
                     countryId: Number(countryId) || 0,
                   },
@@ -691,6 +694,7 @@ export default function LocationsListPage({ token }: Props) {
                   districtId: Number(district.id) || 0,
                   province: row.city,
                   provinceId: Number(province.id) || 0,
+                  postalCode: row.postalCode || "",
                 },
               });
             }
@@ -792,17 +796,6 @@ export default function LocationsListPage({ token }: Props) {
                 </div>
               )}
 
-              {form.level === "Şehir" ? (
-                <div className="bin-field">
-                  <label>Plaka</label>
-                  <input
-                    value={form.plateCode}
-                    onChange={(e) => setForm((f) => ({ ...f, plateCode: e.target.value }))}
-                    maxLength={2}
-                  />
-                </div>
-              ) : null}
-
               {(form.level === "İlçe" || form.level === "Mahalle") && (
                 <div className="bin-field">
                   <label>
@@ -833,16 +826,27 @@ export default function LocationsListPage({ token }: Props) {
               )}
 
               {form.level === "Mahalle" ? (
-                <div className="bin-field">
-                  <label>
-                    Mahalle <em>*</em>
-                  </label>
-                  <input
-                    value={form.neighborhood}
-                    onChange={(e) => setForm((f) => ({ ...f, neighborhood: e.target.value }))}
-                    autoFocus
-                  />
-                </div>
+                <>
+                  <div className="bin-field">
+                    <label>
+                      Mahalle <em>*</em>
+                    </label>
+                    <input
+                      value={form.neighborhood}
+                      onChange={(e) => setForm((f) => ({ ...f, neighborhood: e.target.value }))}
+                      autoFocus
+                    />
+                  </div>
+                  <div className="bin-field">
+                    <label>Posta Kodu</label>
+                    <input
+                      value={form.postalCode}
+                      onChange={(e) => setForm((f) => ({ ...f, postalCode: e.target.value }))}
+                      maxLength={10}
+                      inputMode="numeric"
+                    />
+                  </div>
+                </>
               ) : null}
 
               <div className="vpos-active-row">
