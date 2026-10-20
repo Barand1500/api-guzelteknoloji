@@ -40,6 +40,49 @@ const norm = (value: unknown) => String(value || "")
   .replace(/ı/g, "i").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
   .replace(/[^a-z0-9]/g, "");
 
+/**
+ * Banka takma adları — BIN kaydındaki yasal ünvan ("YAPI VE KREDİ BANKASI A.Ş.") ile firmadaki kısa ad ("Yapı Kredi")
+ * düz metin eşleşmesinde tutmuyor. Yalnızca doğrudan eşleşme bulunamazsa devreye girer.
+ * Kelime başına göre eşleşir ("ing" yalnızca "ing ..." sözcüğüne, "marketing"e değil).
+ */
+const BANK_ALIASES: Array<{ key: string; hints: string[] }> = [
+  { key: "akbank", hints: ["akbank"] },
+  { key: "garanti", hints: ["garanti"] },
+  { key: "isbank", hints: ["isbank", "is bank", "is bankasi"] },
+  { key: "yapikredi", hints: ["yapi kredi", "yapikredi", "yapi ve kredi"] },
+  { key: "turkiyefinans", hints: ["turkiye finans"] },
+  { key: "qnb", hints: ["qnb", "finansbank"] },
+  { key: "ziraat", hints: ["ziraat"] },
+  { key: "halkbank", hints: ["halk"] },
+  { key: "vakifbank", hints: ["vakif"] },
+  { key: "denizbank", hints: ["deniz"] },
+  { key: "teb", hints: ["teb", "turk ekonomi", "ekonomi bank"] },
+  { key: "ing", hints: ["ing"] },
+  { key: "hsbc", hints: ["hsbc"] },
+  { key: "kuveytturk", hints: ["kuveyt"] },
+  { key: "fibabanka", hints: ["fiba"] },
+  { key: "odeabank", hints: ["odea"] },
+  { key: "sekerbank", hints: ["seker"] },
+  { key: "anadolubank", hints: ["anadolu"] },
+  { key: "alternatif", hints: ["alternatif"] },
+  { key: "albaraka", hints: ["albaraka"] },
+  { key: "tosla", hints: ["tosla"] },
+];
+const words = (value: unknown) => ` ${String(value || "")
+  .toLocaleLowerCase("tr-TR")
+  .replace(/ı/g, "i").normalize("NFD").replace(/[̀-ͯ]/g, "")
+  .replace(/[^a-z0-9]+/g, " ").trim()} `;
+function bankAliasKey(name: unknown): string | null {
+  const text = words(name);
+  let best: { key: string; length: number } | null = null;
+  for (const alias of BANK_ALIASES) {
+    for (const hint of alias.hints) {
+      if (text.includes(` ${hint}`) && (!best || hint.length > best.length)) best = { key: alias.key, length: hint.length };
+    }
+  }
+  return best?.key ?? null;
+}
+
 type CentralBank = { name: string; shortName: string; gateway3dUrl: string; apiUrl: string; xmlUrl: string; securityTypes: string };
 let centralBanksCache: { at: number; rows: CentralBank[] } | null = null;
 const CENTRAL_BANKS_TTL_MS = 30_000;
@@ -113,11 +156,20 @@ export async function resolveTenantPos(
   );
   const wanted = norm(requestedBankName);
   const exact = bankRows.filter((row) => norm(row.adi) === wanted || norm(row.kisa_adi) === wanted);
-  const matches = exact.length ? exact : bankRows.filter((row) => {
+  let matches = exact.length ? exact : bankRows.filter((row) => {
     const name = norm(row.adi);
     const shortName = norm(row.kisa_adi);
-    return wanted && (name.includes(wanted) || wanted.includes(name) || shortName.includes(wanted) || wanted.includes(shortName));
+    // Boş ad / kısa ad her şeyi içerir sayılmasın ("".includes → true hatası)
+    return Boolean(wanted) && (
+      (name && (name.includes(wanted) || wanted.includes(name))) ||
+      (shortName && (shortName.includes(wanted) || wanted.includes(shortName)))
+    );
   });
+  if (!matches.length) {
+    // Doğrudan eşleşme yok: takma ad ile dene (ör. "YAPI VE KREDİ BANKASI A.Ş." ↔ "Yapı Kredi")
+    const wantedKey = bankAliasKey(requestedBankName);
+    if (wantedKey) matches = bankRows.filter((row) => bankAliasKey(row.adi) === wantedKey || bankAliasKey(row.kisa_adi) === wantedKey);
+  }
   if (matches.length !== 1) throw new Error(matches.length ? "bank-match-ambiguous" : "bank-match-missing");
   let bank = matches[0];
   const posSql = (extra: string) => `SELECT id,pos_adi,altyapi_kodu,isyeri_no,terminal_safe_id,guvenlik_anahtari,terminal_sifresi${extra},guvenlik_tipi
