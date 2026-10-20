@@ -70,7 +70,7 @@ const BANK_ALIASES: Array<{ key: string; hints: string[] }> = [
 ];
 const words = (value: unknown) => ` ${String(value || "")
   .toLocaleLowerCase("tr-TR")
-  .replace(/ı/g, "i").normalize("NFD").replace(/[̀-ͯ]/g, "")
+  .replace(/ı/g, "i").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
   .replace(/[^a-z0-9]+/g, " ").trim()} `;
 function bankAliasKey(name: unknown): string | null {
   const text = words(name);
