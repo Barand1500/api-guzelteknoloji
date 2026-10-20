@@ -10,8 +10,7 @@ export type TahsilatPageId =
   | "kart-tipler"
   | "kart-turler"
   | "kart-markalar"
-  | "cografi-iller"
-  | "cografi-ilceler"
+  | "cografi-lokasyonlar"
   | "cografi-para"
   | "sistem-moduller"
   | "sistem-sablon";
@@ -73,8 +72,7 @@ export const TAHSILAT_NAV: TahsilatNavItem[] = [
     label: "Coğrafi Veriler",
     icon: "globe",
     children: [
-      { id: "cografi-iller", label: "İller", icon: "map" },
-      { id: "cografi-ilceler", label: "İlçeler", icon: "users" },
+      { id: "cografi-lokasyonlar", label: "Lokasyonlar", icon: "map" },
       { id: "cografi-para", label: "Para Birimleri", icon: "zap" },
     ],
   },
@@ -112,4 +110,10 @@ export function isTahsilatPageId(value: string): value is TahsilatPageId {
   return TAHSILAT_NAV.some((item) =>
     item.kind === "leaf" ? item.id === value : item.children.some((c) => c.id === value),
   );
+}
+
+/** Eski İller/İlçeler menü id → Lokasyonlar */
+export function normalizeTahsilatPageId(value: string): TahsilatPageId | null {
+  if (value === "cografi-iller" || value === "cografi-ilceler") return "cografi-lokasyonlar";
+  return isTahsilatPageId(value) ? value : null;
 }

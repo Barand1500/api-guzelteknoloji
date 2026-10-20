@@ -4,8 +4,10 @@ import { request } from "../../shared/api";
 export type TahsilatResource =
   | "bins"
   | "banks"
+  | "countries"
   | "provinces"
   | "districts"
+  | "neighborhoods"
   | "card-types"
   | "card-kinds"
   | "card-brands"

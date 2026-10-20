@@ -7,3 +7,16 @@ dist/
 data/
 uploads/
 guzel-api-server.zip
+
+# Yerel not / şablon çöpleri (deploy'a girmesin)
+fikir.txt
+**/fikir.txt
+*.xlsx
+*.xls
+*.csv
+~$*.xlsx
+.DS_Store
+Thumbs.db
+*.log
+*.tmp
+*.bak

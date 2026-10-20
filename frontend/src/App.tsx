@@ -19,22 +19,21 @@ import CardKindsListPage from "./pages/tahsilat/CardKindsListPage";
 import CardTypesListPage from "./pages/tahsilat/CardTypesListPage";
 import CompaniesListPage from "./pages/tahsilat/CompaniesListPage";
 import CurrenciesListPage from "./pages/tahsilat/CurrenciesListPage";
-import DistrictsListPage from "./pages/tahsilat/DistrictsListPage";
+import LocationsListPage from "./pages/tahsilat/LocationsListPage";
 import ModulesListPage from "./pages/tahsilat/ModulesListPage";
 import OverviewPage from "./pages/tahsilat/OverviewPage";
-import ProvincesListPage from "./pages/tahsilat/ProvincesListPage";
 import TahsilatPlaceholder from "./pages/tahsilat/TahsilatPlaceholder";
 import TaxOfficesListPage from "./pages/tahsilat/TaxOfficesListPage";
 import TemplateVarsListPage from "./pages/tahsilat/TemplateVarsListPage";
 import VirtualPosListPage from "./pages/tahsilat/VirtualPosListPage";
 import Layout from "./shared/Layout";
-import { isTahsilatPageId, type TahsilatPageId } from "./shared/tahsilatNav";
+import { normalizeTahsilatPageId, type TahsilatPageId } from "./shared/tahsilatNav";
 import type { Category, PanelPage, PanelPreferences, View } from "./shared/types";
 import { request } from "./shared/api";
 
 function readTahsilatPage(): TahsilatPageId {
   const stored = localStorage.getItem("gtk_tahsilat_page") || "";
-  return isTahsilatPageId(stored) ? stored : "ozet";
+  return normalizeTahsilatPageId(stored) || "ozet";
 }
 
 const defaultPreferences: PanelPreferences = {
@@ -217,10 +216,8 @@ export default function App() {
           <CardKindsListPage token={token} />
         ) : tahsilatPage === "kart-markalar" ? (
           <CardBrandsListPage token={token} />
-        ) : tahsilatPage === "cografi-iller" ? (
-          <ProvincesListPage token={token} />
-        ) : tahsilatPage === "cografi-ilceler" ? (
-          <DistrictsListPage token={token} />
+        ) : tahsilatPage === "cografi-lokasyonlar" ? (
+          <LocationsListPage token={token} />
         ) : tahsilatPage === "cografi-para" ? (
           <CurrenciesListPage token={token} />
         ) : tahsilatPage === "sistem-moduller" ? (

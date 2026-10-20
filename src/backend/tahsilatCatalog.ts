@@ -17,8 +17,10 @@ import { columnName, initDatabase, pool, tableName, type CategoryRow } from "./d
 export type TahsilatResource =
   | "bins"
   | "banks"
+  | "countries"
   | "provinces"
   | "districts"
+  | "neighborhoods"
   | "card-types"
   | "card-kinds"
   | "card-brands"
@@ -35,8 +37,10 @@ export type TahsilatResource =
 export const TAHSILAT_RESOURCES: TahsilatResource[] = [
   "bins",
   "banks",
+  "countries",
   "provinces",
   "districts",
+  "neighborhoods",
   "card-types",
   "card-kinds",
   "card-brands",
@@ -73,12 +77,19 @@ const RESOURCE_META: Record<Exclude<TahsilatResource, "bins">, { name: string; s
       { name: "securityTypes", fieldType: "text" },
     ],
   },
+  countries: {
+    name: "Ülkeler",
+    slug: "countries",
+    columns: [{ name: "name", fieldType: "text" }],
+  },
   provinces: {
     name: "İller",
     slug: "provinces",
     columns: [
       { name: "name", fieldType: "text" },
       { name: "plateCode", fieldType: "text" },
+      { name: "country", fieldType: "text" },
+      { name: "countryId", fieldType: "integer" },
     ],
   },
   districts: {
@@ -86,6 +97,17 @@ const RESOURCE_META: Record<Exclude<TahsilatResource, "bins">, { name: string; s
     slug: "districts",
     columns: [
       { name: "name", fieldType: "text" },
+      { name: "province", fieldType: "text" },
+      { name: "provinceId", fieldType: "integer" },
+    ],
+  },
+  neighborhoods: {
+    name: "Mahalleler",
+    slug: "neighborhoods",
+    columns: [
+      { name: "name", fieldType: "text" },
+      { name: "district", fieldType: "text" },
+      { name: "districtId", fieldType: "integer" },
       { name: "province", fieldType: "text" },
       { name: "provinceId", fieldType: "integer" },
     ],
@@ -366,6 +388,29 @@ export async function listTahsilatResource(
     const provinceId = String(query.provinceId || query.ilId || "").trim();
     if (provinceId) {
       data = data.filter((row) => String((row as { provinceId?: unknown }).provinceId || "") === provinceId);
+    } else if (province) {
+      const key = province.toLocaleLowerCase("tr-TR");
+      data = data.filter((row) =>
+        String((row as { province?: unknown }).province || "")
+          .toLocaleLowerCase("tr-TR")
+          .includes(key),
+      );
+    }
+  }
+
+  if (resource === "neighborhoods") {
+    const district = String(query.district || query.ilce || "").trim();
+    const districtId = String(query.districtId || query.ilceId || "").trim();
+    const province = String(query.province || query.il || "").trim();
+    if (districtId) {
+      data = data.filter((row) => String((row as { districtId?: unknown }).districtId || "") === districtId);
+    } else if (district) {
+      const key = district.toLocaleLowerCase("tr-TR");
+      data = data.filter((row) =>
+        String((row as { district?: unknown }).district || "")
+          .toLocaleLowerCase("tr-TR")
+          .includes(key),
+      );
     } else if (province) {
       const key = province.toLocaleLowerCase("tr-TR");
       data = data.filter((row) =>

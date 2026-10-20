@@ -9,7 +9,7 @@ import { GlobalSearch } from "./GlobalSearch";
 import { playLogoutPortal, dismissLogoutPortal } from "./logoutPortal";
 import {
   groupIdForPage,
-  isTahsilatPageId,
+  normalizeTahsilatPageId,
   TAHSILAT_NAV,
   tahsilatPageLabel,
   type TahsilatPageId,
@@ -213,7 +213,7 @@ export default function Layout({
     setFolderMode(false);
     if (next === "tahsilat") {
       const stored = localStorage.getItem("gtk_tahsilat_page") || "";
-      const page = isTahsilatPageId(stored) ? stored : "ozet";
+      const page = normalizeTahsilatPageId(stored) || "ozet";
       setTahsilatPage(page);
       const group = groupIdForPage(page);
       if (group) {
