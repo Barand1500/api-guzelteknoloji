@@ -20,7 +20,6 @@ import CardTypesListPage from "./pages/tahsilat/CardTypesListPage";
 import CompaniesListPage from "./pages/tahsilat/CompaniesListPage";
 import CurrenciesListPage from "./pages/tahsilat/CurrenciesListPage";
 import LocationsListPage from "./pages/tahsilat/LocationsListPage";
-import ModulesListPage from "./pages/tahsilat/ModulesListPage";
 import OverviewPage from "./pages/tahsilat/OverviewPage";
 import TahsilatPlaceholder from "./pages/tahsilat/TahsilatPlaceholder";
 import TaxOfficesListPage from "./pages/tahsilat/TaxOfficesListPage";
@@ -220,8 +219,6 @@ export default function App() {
           <LocationsListPage token={token} />
         ) : tahsilatPage === "cografi-para" ? (
           <CurrenciesListPage token={token} />
-        ) : tahsilatPage === "sistem-moduller" ? (
-          <ModulesListPage token={token} />
         ) : tahsilatPage === "sistem-sablon" ? (
           <TemplateVarsListPage token={token} />
         ) : (

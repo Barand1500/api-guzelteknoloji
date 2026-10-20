@@ -12,7 +12,6 @@ export type TahsilatPageId =
   | "kart-markalar"
   | "cografi-lokasyonlar"
   | "cografi-para"
-  | "sistem-moduller"
   | "sistem-sablon";
 
 export type TahsilatNavLeaf = {
@@ -81,10 +80,7 @@ export const TAHSILAT_NAV: TahsilatNavItem[] = [
     id: "sistem",
     label: "Sistem",
     icon: "sliders",
-    children: [
-      { id: "sistem-moduller", label: "Modüller", icon: "boxes" },
-      { id: "sistem-sablon", label: "Şablon Değişkenleri", icon: "code" },
-    ],
+    children: [{ id: "sistem-sablon", label: "Şablon Değişkenleri", icon: "code" }],
   },
 ];
 
@@ -112,8 +108,9 @@ export function isTahsilatPageId(value: string): value is TahsilatPageId {
   );
 }
 
-/** Eski İller/İlçeler menü id → Lokasyonlar */
+/** Eski menü id’leri → güncel sayfalar */
 export function normalizeTahsilatPageId(value: string): TahsilatPageId | null {
   if (value === "cografi-iller" || value === "cografi-ilceler") return "cografi-lokasyonlar";
+  if (value === "sistem-moduller") return "sistem-sablon";
   return isTahsilatPageId(value) ? value : null;
 }
