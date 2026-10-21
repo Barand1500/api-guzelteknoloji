@@ -6,12 +6,31 @@ import { str, useTahsilatDb } from "./useTahsilatDb";
 import { TahsilatDataTable, type TahsilatTableColumn } from "./widgets/TahsilatDataTable";
 import "./binList.css";
 
-type FormState = { name: string; bank: string; bankCode: string; variables: string; active: boolean };
-const emptyForm: FormState = { name: "", bank: "", bankCode: "", variables: "", active: true };
+type FormState = {
+  name: string;
+  bank: string;
+  bankCode: string;
+  gateway3dsUrl: string;
+  apiUrl: string;
+  xmlUrl: string;
+  securityTypes: string;
+  active: boolean;
+};
+
+const emptyForm: FormState = {
+  name: "",
+  bank: "",
+  bankCode: "",
+  gateway3dsUrl: "",
+  apiUrl: "",
+  xmlUrl: "",
+  securityTypes: "",
+  active: true,
+};
 
 type Props = { token: string };
 
-/** Sanal Pos Tanımları — MySQL (Bankalar.code ile bağlı) */
+/** Sanal Pos Tanımları — MySQL (Bankalar.code + 3DS/API/XML) */
 export default function VirtualPosListPage({ token }: Props) {
   const {
     rows,
@@ -93,7 +112,10 @@ export default function VirtualPosListPage({ token }: Props) {
       name: str(row, "name"),
       bank,
       bankCode,
-      variables: str(row, "variables"),
+      gateway3dsUrl: str(row, "gateway3dsUrl"),
+      apiUrl: str(row, "apiUrl"),
+      xmlUrl: str(row, "xmlUrl"),
+      securityTypes: str(row, "securityTypes"),
       active: row.active !== false,
     });
     setError("");
@@ -135,7 +157,10 @@ export default function VirtualPosListPage({ token }: Props) {
           name,
           bank: bankHit.name,
           bankCode: bankHit.code.trim(),
-          variables: form.variables.trim(),
+          gateway3dsUrl: form.gateway3dsUrl.trim(),
+          apiUrl: form.apiUrl.trim(),
+          xmlUrl: form.xmlUrl.trim(),
+          securityTypes: form.securityTypes.trim(),
         },
       });
       closeModal();
@@ -168,6 +193,11 @@ export default function VirtualPosListPage({ token }: Props) {
       label: "Banka Kodu",
       mono: true,
       accessor: (r) => str(r, "bankCode") || "—",
+    },
+    {
+      id: "gateway3dsUrl",
+      label: "3DS URL",
+      accessor: (r) => str(r, "gateway3dsUrl") || "—",
     },
     {
       id: "status",
@@ -220,8 +250,8 @@ export default function VirtualPosListPage({ token }: Props) {
       </div>
 
       <p className="bin-hint">
-        Banka ve banka kodu Bankalar listesine bağlıdır; kod değişince bu kayıtlar da güncellenir.
-        Değişkenler alanı adaptör yapılandırması içindir.
+        Banka kodu Bankalar listesine bağlıdır. 3DS / API / XML ve güvenlik tipleri bu ekranda
+        tanımlanır; merkezi ödeme buradan okur.
       </p>
 
       {dbError ? (
@@ -247,7 +277,10 @@ export default function VirtualPosListPage({ token }: Props) {
             { key: "name", label: "Sanal Pos", aliases: ["ad"], required: true },
             { key: "bank", label: "Banka", aliases: ["banka adı"], required: true },
             { key: "bankCode", label: "Banka Kodu", aliases: ["kod"], required: false },
-            { key: "variables", label: "Değişkenler", aliases: ["json"] },
+            { key: "gateway3dsUrl", label: "3DS Gateway URL", aliases: ["3ds"] },
+            { key: "apiUrl", label: "API URL" },
+            { key: "xmlUrl", label: "XML Servis URL", aliases: ["xml"] },
+            { key: "securityTypes", label: "Güvenlik Tipleri", aliases: ["güvenlik"] },
           ],
           validateRow: (cells) => {
             if (!cells.name.trim()) return "Sanal pos adı gerekli";
@@ -267,7 +300,10 @@ export default function VirtualPosListPage({ token }: Props) {
                 name: cells.name.trim(),
                 bank,
                 bankCode,
-                variables: cells.variables.trim(),
+                gateway3dsUrl: cells.gateway3dsUrl.trim(),
+                apiUrl: cells.apiUrl.trim(),
+                xmlUrl: cells.xmlUrl.trim(),
+                securityTypes: cells.securityTypes.trim(),
               },
             };
           },
@@ -290,11 +326,17 @@ export default function VirtualPosListPage({ token }: Props) {
 
       {modalOpen ? (
         <div className="bin-modal-overlay" role="presentation">
-          <div ref={modalRef} className="bin-modal" role="dialog" aria-modal="true" style={{ width: "min(520px, 100%)" }}>
+          <div
+            ref={modalRef}
+            className="bin-modal"
+            role="dialog"
+            aria-modal="true"
+            style={{ width: "min(560px, 100%)" }}
+          >
             <div className="bin-modal-head">
               <div>
                 <h2>{editId ? "Sanal Pos Düzenle" : "Yeni Sanal Pos"}</h2>
-                <p>Banka seçimi Bankalar listesine bağlıdır.</p>
+                <p>Banka seçimi ve ödeme URL’leri.</p>
               </div>
               <button type="button" className="bin-modal-close" onClick={closeModal}>
                 <X size={18} />
@@ -341,13 +383,41 @@ export default function VirtualPosListPage({ token }: Props) {
                 />
               </div>
               <div className="bin-field">
-                <label>Değişkenler</label>
-                <textarea
-                  className="vpos-textarea"
-                  rows={4}
-                  value={form.variables}
-                  onChange={(e) => setForm((f) => ({ ...f, variables: e.target.value }))}
+                <label htmlFor="vpos-3ds">3DS Gateway URL</label>
+                <input
+                  id="vpos-3ds"
+                  value={form.gateway3dsUrl}
+                  onChange={(e) => setForm((f) => ({ ...f, gateway3dsUrl: e.target.value }))}
+                  placeholder="3DS Gateway URL"
                 />
+              </div>
+              <div className="bin-field">
+                <label htmlFor="vpos-api">API URL</label>
+                <input
+                  id="vpos-api"
+                  value={form.apiUrl}
+                  onChange={(e) => setForm((f) => ({ ...f, apiUrl: e.target.value }))}
+                  placeholder="API URL"
+                />
+              </div>
+              <div className="bin-field">
+                <label htmlFor="vpos-xml">XML Servis URL</label>
+                <input
+                  id="vpos-xml"
+                  value={form.xmlUrl}
+                  onChange={(e) => setForm((f) => ({ ...f, xmlUrl: e.target.value }))}
+                  placeholder="XML Servis URL"
+                />
+              </div>
+              <div className="bin-field">
+                <label htmlFor="vpos-sectypes">Güvenlik Tipleri</label>
+                <input
+                  id="vpos-sectypes"
+                  value={form.securityTypes}
+                  onChange={(e) => setForm((f) => ({ ...f, securityTypes: e.target.value }))}
+                  placeholder="Örn: NonSecure,3DPay,3DModel,3DHost"
+                />
+                <small>Tipleri virgül (,) ile ayırın. Boşsa firmadaki banka kaydı kullanılır.</small>
               </div>
               <div className="vpos-active-row">
                 <div>
@@ -380,11 +450,11 @@ export default function VirtualPosListPage({ token }: Props) {
 
       {deleteId ? (
         <div className="bin-modal-overlay" role="presentation">
-          <div ref={modalRef} className="bin-modal" role="dialog" aria-modal="true" style={{ width: "min(400px, 100%)" }}>
+          <div ref={modalRef} className="bin-modal" role="dialog" aria-modal="true">
             <div className="bin-modal-head">
               <div>
                 <h2>Sanal pos silinsin mi?</h2>
-                <p>Veritabanından kaldırılacak.</p>
+                <p>Bu işlem geri alınamaz.</p>
               </div>
               <button type="button" className="bin-modal-close" onClick={() => setDeleteId(null)}>
                 <X size={18} />

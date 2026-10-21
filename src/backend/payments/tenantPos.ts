@@ -83,13 +83,24 @@ function bankAliasKey(name: unknown): string | null {
   return best?.key ?? null;
 }
 
-type CentralBank = { name: string; shortName: string; gateway3dUrl: string; apiUrl: string; xmlUrl: string; securityTypes: string };
+type CentralUrls = { gateway3dUrl: string; apiUrl: string; xmlUrl: string; securityTypes: string };
+type CentralBank = { name: string; shortName: string; code: string } & CentralUrls;
+type CentralVpos = {
+  name: string;
+  bank: string;
+  bankCode: string;
+  active: boolean;
+} & CentralUrls;
+
 let centralBanksCache: { at: number; rows: CentralBank[] } | null = null;
+let centralVposCache: { at: number; rows: CentralVpos[] } | null = null;
 const CENTRAL_BANKS_TTL_MS = 30_000;
 
+const catalogText = (v: unknown) => String(v ?? "").trim();
+
 /**
- * Merkez banka kataloğu (Bankalar). Ödemede geçerli banka listesi ve 3D/API/XML adresleri buradan gelir.
- * Katalog okunamazsa null: ödeme kesilmesin diye firma verisiyle devam edilir (log'a yazılır).
+ * Merkez banka kataloğu — geçerli banka listesi + (eski) URL yedekleri.
+ * Katalog okunamazsa null: ödeme kesilmesin diye firma verisiyle devam edilir.
  */
 async function loadCentralBanks(): Promise<CentralBank[] | null> {
   if (centralBanksCache && Date.now() - centralBanksCache.at < CENTRAL_BANKS_TTL_MS) {
@@ -97,20 +108,45 @@ async function loadCentralBanks(): Promise<CentralBank[] | null> {
   }
   try {
     const { data } = await listTahsilatResource("banks");
-    const text = (v: unknown) => String(v ?? "").trim();
     const rows = (data as Record<string, unknown>[]).map((r) => ({
-      name: text(r.name),
-      shortName: text(r.shortName),
-      gateway3dUrl: text(r.gateway3dsUrl ?? r.gateway3dUrl),
-      apiUrl: text(r.apiUrl),
-      xmlUrl: text(r.xmlUrl),
-      securityTypes: text(r.securityTypes),
+      name: catalogText(r.name),
+      shortName: catalogText(r.shortName),
+      code: catalogText(r.code),
+      gateway3dUrl: catalogText(r.gateway3dsUrl ?? r.gateway3dUrl),
+      apiUrl: catalogText(r.apiUrl),
+      xmlUrl: catalogText(r.xmlUrl),
+      securityTypes: catalogText(r.securityTypes),
     })).filter((r) => r.name || r.shortName);
     centralBanksCache = { at: Date.now(), rows };
     return rows;
   } catch (error) {
     console.warn("[central-payment] banka kataloğu okunamadı; firma banka verisi kullanılıyor", error instanceof Error ? error.message : "");
     return centralBanksCache?.rows ?? null;
+  }
+}
+
+/** Merkez Sanal Pos — 3DS/API/XML/güvenlik tipleri (öncelikli kaynak) */
+async function loadCentralVirtualPos(): Promise<CentralVpos[] | null> {
+  if (centralVposCache && Date.now() - centralVposCache.at < CENTRAL_BANKS_TTL_MS) {
+    return centralVposCache.rows;
+  }
+  try {
+    const { data } = await listTahsilatResource("virtual-pos");
+    const rows = (data as Record<string, unknown>[]).map((r) => ({
+      name: catalogText(r.name),
+      bank: catalogText(r.bank),
+      bankCode: catalogText(r.bankCode),
+      active: r.active !== false && r.active !== 0 && r.active !== "0",
+      gateway3dUrl: catalogText(r.gateway3dsUrl ?? r.gateway3dUrl),
+      apiUrl: catalogText(r.apiUrl),
+      xmlUrl: catalogText(r.xmlUrl),
+      securityTypes: catalogText(r.securityTypes),
+    })).filter((r) => r.name || r.bank);
+    centralVposCache = { at: Date.now(), rows };
+    return rows;
+  } catch (error) {
+    console.warn("[central-payment] sanal pos kataloğu okunamadı", error instanceof Error ? error.message : "");
+    return centralVposCache?.rows ?? null;
   }
 }
 
@@ -125,6 +161,37 @@ function findCentralBank(rows: CentralBank[], ...names: unknown[]): CentralBank 
       return keys.some((k) => (n && (n.includes(k) || k.includes(n))) || (s && (s.includes(k) || k.includes(s))));
     })
   );
+}
+
+/** Önce pos adına, sonra banka kodu/adına göre merkez VPOS URL’lerini bul */
+function findCentralVposUrls(
+  rows: CentralVpos[],
+  opts: { posName: string; bankNames: unknown[]; bankCode?: string },
+): CentralUrls | undefined {
+  const active = rows.filter((r) => r.active);
+  const bankKeys = opts.bankNames.map(norm).filter(Boolean);
+  const code = catalogText(opts.bankCode);
+  const forBank = active.filter((r) => {
+    if (code && r.bankCode && r.bankCode === code) return true;
+    const bn = norm(r.bank);
+    return Boolean(bn) && bankKeys.some((k) => bn === k || bn.includes(k) || k.includes(bn));
+  });
+  if (!forBank.length) return undefined;
+  const posKey = norm(opts.posName);
+  const byName = posKey
+    ? forBank.find((r) => {
+        const n = norm(r.name);
+        return n === posKey || n.includes(posKey) || posKey.includes(n);
+      })
+    : undefined;
+  const hit = byName || forBank.find((r) => r.gateway3dUrl || r.apiUrl || r.xmlUrl || r.securityTypes) || forBank[0];
+  if (!hit) return undefined;
+  return {
+    gateway3dUrl: hit.gateway3dUrl,
+    apiUrl: hit.apiUrl,
+    xmlUrl: hit.xmlUrl,
+    securityTypes: hit.securityTypes,
+  };
 }
 
 function preferredSecurityType(posType: string, bankTypes: string) {
@@ -215,21 +282,29 @@ export async function resolveTenantPos(
     }
   }
   if (!pos) throw new Error("pos-missing");
-  // Merkez katalog: geçerli banka + adresler (boşsa firma kaydı yedek)
-  const centralBanks = await loadCentralBanks();
-  let central: CentralBank | undefined;
+  // Merkez: önce Sanal Pos URL’leri, yoksa Bankalar (eski), yoksa firma kaydı
+  const [centralBanks, centralVpos] = await Promise.all([loadCentralBanks(), loadCentralVirtualPos()]);
+  let centralBank: CentralBank | undefined;
   if (centralBanks) {
-    central = findCentralBank(centralBanks, bank.adi, bank.kisa_adi);
-    if (!central && !opts.allowUnlisted) throw new Error("bank-not-in-catalog");
+    centralBank = findCentralBank(centralBanks, bank.adi, bank.kisa_adi);
+    if (!centralBank && !opts.allowUnlisted) throw new Error("bank-not-in-catalog");
   }
-  const pickUrl = (centralUrl: string | undefined, tenantUrl: unknown, label: string) => {
-    const t = String(tenantUrl || "").trim();
-    const c = String(centralUrl || "").trim();
-    if (c && t && c !== t) {
-      console.info(`[central-payment] banka=${norm(bank.adi)} ${label}: merkez adresi kullanıldı (firma kaydından farklı)`);
+  const vposUrls = centralVpos
+    ? findCentralVposUrls(centralVpos, {
+        posName: String(pos.pos_adi || ""),
+        bankNames: [bank.adi, bank.kisa_adi, centralBank?.name, centralBank?.shortName],
+        bankCode: centralBank?.code,
+      })
+    : undefined;
+  const pickUrl = (...candidates: unknown[]) => {
+    for (const c of candidates) {
+      const v = String(c || "").trim();
+      if (v) return v;
     }
-    return c || t;
+    return "";
   };
+  const centralSecurity =
+    vposUrls?.securityTypes || centralBank?.securityTypes || String(bank.guvenlik_tipleri || "");
 
   const credentials: PosCredentials = {
     bankId: Number(bank.id),
@@ -242,11 +317,10 @@ export async function resolveTenantPos(
     securityKey: String(pos.guvenlik_anahtari || "").trim(),
     terminalPassword: String(pos.terminal_sifresi || "").trim(),
     refundPassword: String(pos.iade_sifresi || "").trim(),
-    // Merkez katalogda güvenlik tipi tanımlıysa o, yoksa firma banka kaydındaki değer (eski davranış)
-    securityType: preferredSecurityType(String(pos.guvenlik_tipi || ""), central?.securityTypes || String(bank.guvenlik_tipleri || "")),
-    gateway3dUrl: pickUrl(central?.gateway3dUrl, bank.sanal_pos_3d_url, "3D"),
-    apiUrl: pickUrl(central?.apiUrl, bank.sanal_pos_api_url, "API"),
-    xmlUrl: pickUrl(central?.xmlUrl, bank.sanal_pos_xml_url, "XML"),
+    securityType: preferredSecurityType(String(pos.guvenlik_tipi || ""), centralSecurity),
+    gateway3dUrl: pickUrl(vposUrls?.gateway3dUrl, centralBank?.gateway3dUrl, bank.sanal_pos_3d_url),
+    apiUrl: pickUrl(vposUrls?.apiUrl, centralBank?.apiUrl, bank.sanal_pos_api_url),
+    xmlUrl: pickUrl(vposUrls?.xmlUrl, centralBank?.xmlUrl, bank.sanal_pos_xml_url),
   };
   if (!credentials.merchantId || !credentials.securityKey) {
     throw new Error("pos-credentials-incomplete");

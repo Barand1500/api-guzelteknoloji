@@ -14,6 +14,8 @@ export type LinkBackfillStats = {
   binsLinked: number;
   virtualPosLinked: number;
   taxOfficesLinked: number;
+  /** Banka URL’lerinden Sanal Pos’a kopyalanan kayıt */
+  vposUrlsFilled: number;
 };
 
 /** camelCase / Türkçe alan adını güvenli SQL tanımlayıcısına çevir */
@@ -122,6 +124,7 @@ export async function backfillTahsilatLinks(): Promise<LinkBackfillStats> {
     binsLinked: 0,
     virtualPosLinked: 0,
     taxOfficesLinked: 0,
+    vposUrlsFilled: 0,
   };
 
   const banksMeta = await tableMeta("banks");
@@ -279,8 +282,72 @@ export async function backfillTahsilatLinks(): Promise<LinkBackfillStats> {
     }
   }
 
+  // 5) Bankalar’daki 3DS/API/XML/güvenlik → boş Sanal Pos alanlarına kopyala (taşınma)
+  if (vposMeta && banksMeta) {
+    const banksFull = await loadRows("banks", [
+      "name",
+      "code",
+      "gateway3dsUrl",
+      "apiUrl",
+      "xmlUrl",
+      "securityTypes",
+    ]);
+    const vposRows = await loadRows("virtual-pos", [
+      "bank",
+      "bankCode",
+      "gateway3dsUrl",
+      "apiUrl",
+      "xmlUrl",
+      "securityTypes",
+    ]);
+    const bankByCode = new Map<string, (typeof banksFull)[0]>();
+    const bankByName = new Map<string, (typeof banksFull)[0]>();
+    for (const b of banksFull) {
+      if (b.fields.code) bankByCode.set(b.fields.code, b);
+      if (b.fields.name) bankByName.set(matchKey(b.fields.name), b);
+    }
+    for (const row of vposRows) {
+      const needs =
+        !row.fields.gateway3dsUrl ||
+        !row.fields.apiUrl ||
+        !row.fields.xmlUrl ||
+        !row.fields.securityTypes;
+      if (!needs) continue;
+      const bank =
+        (row.fields.bankCode && bankByCode.get(row.fields.bankCode)) ||
+        (row.fields.bank ? bankByName.get(matchKey(row.fields.bank)) : undefined) ||
+        [...bankByName.entries()].find(
+          ([k]) =>
+            row.fields.bank &&
+            (k.includes(matchKey(row.fields.bank)) || matchKey(row.fields.bank).includes(k)),
+        )?.[1];
+      if (!bank) continue;
+      const sets: string[] = [];
+      const vals: unknown[] = [];
+      const copy = (field: string, col: string | null) => {
+        if (!col) return;
+        if (row.fields[field]) return;
+        const src = bank.fields[field];
+        if (!src) return;
+        sets.push(`${sqlId(col)}=?`);
+        vals.push(src);
+      };
+      copy("gateway3dsUrl", vposMeta.colSql("gateway3dsUrl"));
+      copy("apiUrl", vposMeta.colSql("apiUrl"));
+      copy("xmlUrl", vposMeta.colSql("xmlUrl"));
+      copy("securityTypes", vposMeta.colSql("securityTypes"));
+      if (!sets.length) continue;
+      vals.push(row.id);
+      await pool.query(
+        `UPDATE ${sqlId(vposMeta.tableName)} SET ${sets.join(",")} WHERE id=?`,
+        vals,
+      );
+      stats.vposUrlsFilled += 1;
+    }
+  }
+
   console.info(
-    `[tahsilat-link] banksCoded=${stats.banksCoded} binsLinked=${stats.binsLinked} vposLinked=${stats.virtualPosLinked} taxLinked=${stats.taxOfficesLinked}`,
+    `[tahsilat-link] banksCoded=${stats.banksCoded} binsLinked=${stats.binsLinked} vposLinked=${stats.virtualPosLinked} taxLinked=${stats.taxOfficesLinked} vposUrls=${stats.vposUrlsFilled}`,
   );
   return stats;
 }

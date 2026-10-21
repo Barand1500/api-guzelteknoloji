@@ -11,10 +11,6 @@ type FormState = {
   shortName: string;
   code: string;
   logoDataUrl: string;
-  gateway3dsUrl: string;
-  apiUrl: string;
-  xmlUrl: string;
-  securityTypes: string;
 };
 
 const emptyForm: FormState = {
@@ -22,10 +18,6 @@ const emptyForm: FormState = {
   shortName: "",
   code: "",
   logoDataUrl: "",
-  gateway3dsUrl: "",
-  apiUrl: "",
-  xmlUrl: "",
-  securityTypes: "",
 };
 
 const MAX_LOGO_BYTES = 3 * 1024 * 1024;
@@ -92,10 +84,6 @@ export default function BanksListPage({ token }: Props) {
       shortName: str(row, "shortName"),
       code: str(row, "code"),
       logoDataUrl: str(row, "logo"),
-      gateway3dsUrl: str(row, "gateway3dsUrl"),
-      apiUrl: str(row, "apiUrl"),
-      xmlUrl: str(row, "xmlUrl"),
-      securityTypes: str(row, "securityTypes"),
     });
     setError("");
     setModalOpen(true);
@@ -166,10 +154,6 @@ export default function BanksListPage({ token }: Props) {
         shortName: form.shortName.trim(),
         code,
         logo: form.logoDataUrl,
-        gateway3dsUrl: form.gateway3dsUrl.trim(),
-        apiUrl: form.apiUrl.trim(),
-        xmlUrl: form.xmlUrl.trim(),
-        securityTypes: form.securityTypes.trim(),
       },
     };
     setBusy(true);
@@ -270,6 +254,7 @@ export default function BanksListPage({ token }: Props) {
       <p className="bin-hint">
         MySQL — AnyPay <code>/v1/tahsilat/banks</code>. Banka kodu BIN Listesi ve Sanal Pos
         Tanımları ile bağlıdır; kod değişince bağlı kayıtlar güncellenir.
+        3DS / API / XML adresleri Sanal Pos Tanımları ekranındadır.
       </p>
 
       {dbError ? (
@@ -295,10 +280,6 @@ export default function BanksListPage({ token }: Props) {
             { key: "name", label: "Banka Adı", aliases: ["banka", "ad"], required: true },
             { key: "code", label: "Banka Kodu", aliases: ["kod", "bankcode"], required: true, sample: "62" },
             { key: "shortName", label: "Kısa Ad", aliases: ["kısa ad"] },
-            { key: "gateway3dsUrl", label: "3DS Gateway URL", aliases: ["3ds"] },
-            { key: "apiUrl", label: "API URL" },
-            { key: "xmlUrl", label: "XML Servis URL", aliases: ["xml"] },
-            { key: "securityTypes", label: "Güvenlik Tipleri", aliases: ["güvenlik tipi"] },
           ],
           validateRow: (cells) => {
             if (!cells.name.trim()) return "Banka adı gerekli";
@@ -313,10 +294,6 @@ export default function BanksListPage({ token }: Props) {
               code: cells.code.trim(),
               shortName: cells.shortName.trim(),
               logo: "",
-              gateway3dsUrl: cells.gateway3dsUrl.trim(),
-              apiUrl: cells.apiUrl.trim(),
-              xmlUrl: cells.xmlUrl.trim(),
-              securityTypes: (cells.securityTypes || "").trim(),
             },
           }),
           onConfirm: async (imported) => {
@@ -421,44 +398,6 @@ export default function BanksListPage({ token }: Props) {
                     Logoyu kaldır
                   </button>
                 ) : null}
-              </div>
-
-              <div className="bin-field">
-                <label htmlFor="bank-3ds">3DS Gateway URL</label>
-                <input
-                  id="bank-3ds"
-                  value={form.gateway3dsUrl}
-                  onChange={(e) => setForm((f) => ({ ...f, gateway3dsUrl: e.target.value }))}
-                  placeholder="3DS Gateway URL"
-                />
-              </div>
-              <div className="bin-field">
-                <label htmlFor="bank-api">API URL</label>
-                <input
-                  id="bank-api"
-                  value={form.apiUrl}
-                  onChange={(e) => setForm((f) => ({ ...f, apiUrl: e.target.value }))}
-                  placeholder="API URL"
-                />
-              </div>
-              <div className="bin-field">
-                <label htmlFor="bank-xml">XML Servis URL</label>
-                <input
-                  id="bank-xml"
-                  value={form.xmlUrl}
-                  onChange={(e) => setForm((f) => ({ ...f, xmlUrl: e.target.value }))}
-                  placeholder="XML Servis URL"
-                />
-              </div>
-              <div className="bin-field">
-                <label htmlFor="bank-sectypes">Güvenlik Tipleri</label>
-                <input
-                  id="bank-sectypes"
-                  value={form.securityTypes}
-                  onChange={(e) => setForm((f) => ({ ...f, securityTypes: e.target.value }))}
-                  placeholder="Örn: 3D_PAY, 3D_PAY_HOSTING"
-                />
-                <small>Tipleri virgül (,) ile ayırın. Boşsa firmadaki banka kaydı kullanılır.</small>
               </div>
 
               {error ? (

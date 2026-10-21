@@ -72,11 +72,7 @@ const RESOURCE_META: Record<Exclude<TahsilatResource, "bins">, { name: string; s
       /** BIN / Sanal POS ile bağ (BIN.bankCode) — kod değişince referanslar güncellenir */
       { name: "code", fieldType: "text" },
       { name: "logo", fieldType: "text" },
-      { name: "gateway3dsUrl", fieldType: "text" },
-      { name: "apiUrl", fieldType: "text" },
-      { name: "xmlUrl", fieldType: "text" },
-      /** Virgülle ayrık 3D modelleri: 3D_PAY, 3D_PAY_HOSTING, 3D_OOS_PAY ... */
-      { name: "securityTypes", fieldType: "text" },
+      // 3DS/API/XML/güvenlik tipleri → Sanal Pos Tanımları (eski DB sütunları yedek kalır)
     ],
   },
   countries: {
@@ -140,7 +136,11 @@ const RESOURCE_META: Record<Exclude<TahsilatResource, "bins">, { name: string; s
       { name: "bank", fieldType: "text" },
       /** Bankalar.code ↔ BIN.bankCode ile aynı anahtar */
       { name: "bankCode", fieldType: "text" },
-      { name: "variables", fieldType: "text" },
+      { name: "gateway3dsUrl", fieldType: "text" },
+      { name: "apiUrl", fieldType: "text" },
+      { name: "xmlUrl", fieldType: "text" },
+      /** Virgülle ayrık: NonSecure,3DPay,3DModel,3DHost … */
+      { name: "securityTypes", fieldType: "text" },
     ],
   },
   currencies: {
