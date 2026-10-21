@@ -377,6 +377,9 @@ export async function ensureAllTahsilatCatalog() {
   for (const resource of TAHSILAT_RESOURCES) {
     await ensureTahsilatResource(resource);
   }
+  // Mevcut kayıtları banka kodu / lokasyon ile otomatik bağla
+  const { maybeBackfillTahsilatLinks } = await import("./tahsilatLinkBackfill.js");
+  await maybeBackfillTahsilatLinks();
 }
 
 export function isTahsilatResource(value: string): value is TahsilatResource {

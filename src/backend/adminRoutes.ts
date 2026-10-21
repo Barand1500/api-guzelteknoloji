@@ -125,6 +125,12 @@ adminRoutes.get("/admin/tahsilat", async (_request, response) => {
   await ensureAllTahsilatCatalog();
   response.json({ success: true, data: { resources: TAHSILAT_RESOURCES } });
 });
+/** Mevcut kayıtları banka kodu / lokasyon ile bağla (idempotent) */
+adminRoutes.post("/admin/tahsilat/sync-links", async (_request, response) => {
+  const { backfillTahsilatLinks } = await import("./tahsilatLinkBackfill.js");
+  const stats = await backfillTahsilatLinks();
+  response.json({ success: true, data: stats });
+});
 /** Firma API Key — generic :resource rotalarından önce */
 adminRoutes.post("/admin/tahsilat/companies/:id/api-key", async (request, response) => {
   const forceNew = request.body?.rotate !== false;

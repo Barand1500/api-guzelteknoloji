@@ -11,6 +11,7 @@
     "db:import-bins": "tsx scripts/import-bins.ts",
     "db:import-locations": "tsx scripts/import-locations.ts",
     "db:import-tax-offices": "tsx scripts/import-tax-offices.ts",
+    "db:sync-links": "tsx scripts/sync-tahsilat-links.ts",
     "start": "node dist/server.js"
   },
   "dependencies": {

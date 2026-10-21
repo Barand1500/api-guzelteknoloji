@@ -103,6 +103,16 @@ export async function adminListTahsilat(resource: string) {
   if (!isTahsilatResource(resource)) {
     throw new InputError("Bilinmeyen Tahsilat kaynağı", 404);
   }
+  // Liste açılınca bir kez bağları doldur (Bankalar/BIN/POS/Vergi)
+  if (
+    resource === "banks" ||
+    resource === "bins" ||
+    resource === "virtual-pos" ||
+    resource === "tax-offices"
+  ) {
+    const { maybeBackfillTahsilatLinks } = await import("./tahsilatLinkBackfill.js");
+    await maybeBackfillTahsilatLinks();
+  }
   const category = await ensureTahsilatResource(resource);
   const schema = await getSchema(category.id);
   const rows: TahsilatAdminRow[] = schema.rows.map((row) => {
