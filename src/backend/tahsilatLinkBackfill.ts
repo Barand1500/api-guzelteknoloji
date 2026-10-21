@@ -6,7 +6,7 @@
  */
 import { getSchema } from "./categories.js";
 import { invalidateBinCache } from "./binsBootstrap.js";
-import { identifier, pool } from "./database.js";
+import { columnName, identifier, pool } from "./database.js";
 import { ensureTahsilatResource, type TahsilatResource } from "./tahsilatCatalog.js";
 
 export type LinkBackfillStats = {
@@ -15,6 +15,13 @@ export type LinkBackfillStats = {
   virtualPosLinked: number;
   taxOfficesLinked: number;
 };
+
+/** camelCase / Türkçe alan adını güvenli SQL tanımlayıcısına çevir */
+function sqlId(raw: string): string {
+  const v = String(raw || "").trim();
+  if (/^[a-z][a-z0-9_]{0,63}$/.test(v)) return identifier(v);
+  return identifier(columnName(0, v));
+}
 
 function columnKey(name: string) {
   return name
@@ -58,13 +65,19 @@ async function loadRows(resource: TahsilatResource, fields: string[]): Promise<L
   if (!meta) return [];
   const cols = fields.map((f) => ({ key: f, sql: meta.colSql(f) })).filter((c) => c.sql);
   if (!cols.length) return [];
-  const select = ["id", ...cols.map((c) => `${identifier(c.sql!)} AS ${identifier(c.key)}`)];
+  // AS f0/f1… — camelCase (bankCode) identifier() regex’ini kırıyordu
+  const select = [
+    "id",
+    ...cols.map((c, i) => `${sqlId(c.sql!)} AS ${identifier(`f${i}`)}`),
+  ];
   const [rows] = await pool.query<any[]>(
-    `SELECT ${select.join(",")} FROM ${identifier(meta.tableName)}`,
+    `SELECT ${select.join(",")} FROM ${sqlId(meta.tableName)}`,
   );
   return (rows || []).map((r) => {
     const fieldsMap: Record<string, string> = {};
-    for (const c of cols) fieldsMap[c.key] = String(r[c.key] ?? "").trim();
+    cols.forEach((c, i) => {
+      fieldsMap[c.key] = String(r[`f${i}`] ?? "").trim();
+    });
     return { id: Number(r.id), fields: fieldsMap };
   });
 }
@@ -149,7 +162,7 @@ export async function backfillTahsilatLinks(): Promise<LinkBackfillStats> {
     const code = pickDominantCode(codes);
     if (!code) continue;
     await pool.query(
-      `UPDATE ${identifier(banksMeta.tableName)} SET ${identifier(bankCodeCol)}=? WHERE id=? AND (${identifier(bankCodeCol)} IS NULL OR TRIM(${identifier(bankCodeCol)})='')`,
+      `UPDATE ${sqlId(banksMeta.tableName)} SET ${sqlId(bankCodeCol)}=? WHERE id=? AND (${sqlId(bankCodeCol)} IS NULL OR TRIM(${sqlId(bankCodeCol)})='')`,
       [code, bank.id],
     );
     bank.fields.code = code;
@@ -177,8 +190,8 @@ export async function backfillTahsilatLinks(): Promise<LinkBackfillStats> {
         [...bankByKey.entries()].find(([k]) => k.includes(key) || key.includes(k))?.[1];
       if (!hit) continue;
       await pool.query(
-        `UPDATE ${identifier(binsMeta.tableName)}
-         SET ${identifier(codeCol)}=?, ${identifier(nameCol)}=?
+        `UPDATE ${sqlId(binsMeta.tableName)}
+         SET ${sqlId(codeCol)}=?, ${sqlId(nameCol)}=?
          WHERE id=?`,
         [hit.code, hit.name, row.id],
       );
@@ -201,8 +214,8 @@ export async function backfillTahsilatLinks(): Promise<LinkBackfillStats> {
         [...bankByKey.entries()].find(([k]) => k.includes(key) || key.includes(k))?.[1];
       if (!hit) continue;
       await pool.query(
-        `UPDATE ${identifier(vposMeta.tableName)}
-         SET ${identifier(codeCol)}=?, ${identifier(nameCol)}=?
+        `UPDATE ${sqlId(vposMeta.tableName)}
+         SET ${sqlId(codeCol)}=?, ${sqlId(nameCol)}=?
          WHERE id=?`,
         [hit.code, hit.name, row.id],
       );
@@ -245,21 +258,21 @@ export async function backfillTahsilatLinks(): Promise<LinkBackfillStats> {
       const sets: string[] = [];
       const vals: unknown[] = [];
       if (cityCol && cityHit && cityHit !== tax.fields.city) {
-        sets.push(`${identifier(cityCol)}=?`);
+        sets.push(`${sqlId(cityCol)}=?`);
         vals.push(cityHit);
       }
       if (provinceCol && cityHit && cityHit !== tax.fields.province) {
-        sets.push(`${identifier(provinceCol)}=?`);
+        sets.push(`${sqlId(provinceCol)}=?`);
         vals.push(cityHit);
       }
       if (districtCol && districtHit && districtHit !== tax.fields.district) {
-        sets.push(`${identifier(districtCol)}=?`);
+        sets.push(`${sqlId(districtCol)}=?`);
         vals.push(districtHit);
       }
       if (!sets.length) continue;
       vals.push(tax.id);
       await pool.query(
-        `UPDATE ${identifier(taxMeta.tableName)} SET ${sets.join(",")} WHERE id=?`,
+        `UPDATE ${sqlId(taxMeta.tableName)} SET ${sets.join(",")} WHERE id=?`,
         vals,
       );
       stats.taxOfficesLinked += 1;
