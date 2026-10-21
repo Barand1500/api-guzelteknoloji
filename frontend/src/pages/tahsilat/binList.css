@@ -445,6 +445,14 @@
   font-size: 11.5px;
 }
 
+.bank-code-warn {
+  display: block;
+  margin-top: 6px;
+  color: #e11d48;
+  font-size: 11.5px;
+  font-weight: 650;
+}
+
 .bank-logo-clear {
   justify-self: start;
   border: 0;

@@ -1,5 +1,5 @@
 import gsap from "gsap";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Building2, ImagePlus, Pencil, Plus, Trash2, X } from "lucide-react";
 import type { TahsilatAdminRow } from "./tahsilatApi";
 import { str, useTahsilatDb } from "./useTahsilatDb";
@@ -119,6 +119,17 @@ export default function BanksListPage({ token }: Props) {
     reader.readAsDataURL(file);
   }
 
+  /** Yazılan kod başka bankada varsa o bankanın adı (canlı uyarı) */
+  const codeTakenBy = useMemo(() => {
+    const code = form.code.trim();
+    if (!code || !modalOpen) return null;
+    const hit = rows.find(
+      (r) => r.id !== editId && str(r, "code").trim() !== "" && str(r, "code").trim() === code,
+    );
+    if (!hit) return null;
+    return str(hit, "name") || str(hit, "shortName") || "başka bir banka";
+  }, [form.code, rows, editId, modalOpen]);
+
   async function save() {
     const name = form.name.trim();
     const code = form.code.trim();
@@ -139,11 +150,8 @@ export default function BanksListPage({ token }: Props) {
       setError("Bu banka adı zaten var.");
       return;
     }
-    const codeDup = rows.some(
-      (r) => r.id !== editId && str(r, "code").trim() !== "" && str(r, "code").trim() === code,
-    );
-    if (codeDup) {
-      setError("Bu banka kodu başka bir bankada kayıtlı.");
+    if (codeTakenBy) {
+      setError(`Bu banka kodu zaten ${codeTakenBy} için kullanılıyor.`);
       return;
     }
     const nextRow: TahsilatAdminRow = {
@@ -350,9 +358,18 @@ export default function BanksListPage({ token }: Props) {
                   <input
                     id="bank-code"
                     value={form.code}
-                    onChange={(e) => setForm((f) => ({ ...f, code: e.target.value }))}
+                    onChange={(e) => {
+                      setForm((f) => ({ ...f, code: e.target.value }));
+                      if (error) setError("");
+                    }}
                     placeholder="Örn. 62"
+                    aria-invalid={Boolean(codeTakenBy)}
                   />
+                  {codeTakenBy ? (
+                    <small className="bank-code-warn" role="status">
+                      Bu kod zaten {codeTakenBy} için kullanılıyor.
+                    </small>
+                  ) : null}
                 </div>
               </div>
               <div className="bin-field">
