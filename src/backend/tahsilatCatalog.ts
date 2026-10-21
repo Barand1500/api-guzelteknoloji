@@ -69,6 +69,8 @@ const RESOURCE_META: Record<Exclude<TahsilatResource, "bins">, { name: string; s
     columns: [
       { name: "name", fieldType: "text" },
       { name: "shortName", fieldType: "text" },
+      /** BIN / Sanal POS ile bağ (BIN.bankCode) — kod değişince referanslar güncellenir */
+      { name: "code", fieldType: "text" },
       { name: "logo", fieldType: "text" },
       { name: "gateway3dsUrl", fieldType: "text" },
       { name: "apiUrl", fieldType: "text" },
@@ -131,11 +133,13 @@ const RESOURCE_META: Record<Exclude<TahsilatResource, "bins">, { name: string; s
     ],
   },
   "virtual-pos": {
-    name: "Ana Sanal Poslar",
+    name: "Sanal Pos Tanımları",
     slug: "virtual-pos",
     columns: [
       { name: "name", fieldType: "text" },
       { name: "bank", fieldType: "text" },
+      /** Bankalar.code ↔ BIN.bankCode ile aynı anahtar */
+      { name: "bankCode", fieldType: "text" },
       { name: "variables", fieldType: "text" },
     ],
   },
@@ -335,13 +339,21 @@ async function ensureNamedCategory(resource: Exclude<TahsilatResource, "bins">):
     if (!category) throw new InputError(`${meta.name} kategorisi oluşturulamadı`, 500);
   }
 
-  // Slug standartlaştır (bankalar → banks vb.)
+  // Slug / görünen ad standartlaştır (bankalar → banks; Ana Sanal Poslar → Sanal Pos Tanımları)
   if (category.slug !== meta.slug) {
     try {
       await pool.query("UPDATE api_categories SET slug=? WHERE id=?", [meta.slug, category.id]);
       category = { ...category, slug: meta.slug };
     } catch {
       /* slug unique — mevcut ile devam */
+    }
+  }
+  if (category.name !== meta.name) {
+    try {
+      await pool.query("UPDATE api_categories SET name=? WHERE id=?", [meta.name, category.id]);
+      category = { ...category, name: meta.name };
+    } catch {
+      /* isim çakışması — mevcut ile devam */
     }
   }
   if (!category.active) {

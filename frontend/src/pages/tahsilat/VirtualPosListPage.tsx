@@ -6,12 +6,12 @@ import { str, useTahsilatDb } from "./useTahsilatDb";
 import { TahsilatDataTable, type TahsilatTableColumn } from "./widgets/TahsilatDataTable";
 import "./binList.css";
 
-type FormState = { name: string; bank: string; variables: string; active: boolean };
-const emptyForm: FormState = { name: "", bank: "", variables: "", active: true };
+type FormState = { name: string; bank: string; bankCode: string; variables: string; active: boolean };
+const emptyForm: FormState = { name: "", bank: "", bankCode: "", variables: "", active: true };
 
 type Props = { token: string };
 
-/** Ana Sanal Poslar — MySQL */
+/** Sanal Pos Tanımları — MySQL (Bankalar.code ile bağlı) */
 export default function VirtualPosListPage({ token }: Props) {
   const {
     rows,
@@ -23,7 +23,7 @@ export default function VirtualPosListPage({ token }: Props) {
     removeRow,
     persistBulk,
   } = useTahsilatDb(token, "virtual-pos");
-  const [bankNames, setBankNames] = useState<string[]>([]);
+  const [bankOptions, setBankOptions] = useState<Array<{ name: string; code: string }>>([]);
   const [modalOpen, setModalOpen] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [form, setForm] = useState<FormState>(emptyForm);
@@ -37,14 +37,15 @@ export default function VirtualPosListPage({ token }: Props) {
     fetchTahsilatResource(token, "banks")
       .then((data) => {
         if (cancelled) return;
-        const names = (data.rows || [])
-          .map((r) => str(r, "name"))
-          .filter(Boolean)
-          .sort((a, b) => a.localeCompare(b, "tr"));
-        setBankNames(names);
+        const list = (data.rows || [])
+          .filter((r) => r.active !== false)
+          .map((r) => ({ name: str(r, "name"), code: str(r, "code") }))
+          .filter((b) => b.name)
+          .sort((a, b) => a.name.localeCompare(b.name, "tr"));
+        setBankOptions(list);
       })
       .catch(() => {
-        if (!cancelled) setBankNames([]);
+        if (!cancelled) setBankOptions([]);
       });
     return () => {
       cancelled = true;
@@ -85,9 +86,13 @@ export default function VirtualPosListPage({ token }: Props) {
 
   function openEdit(row: TahsilatAdminRow) {
     setEditId(row.id);
+    const bank = str(row, "bank");
+    const bankCode =
+      str(row, "bankCode") || bankOptions.find((b) => b.name === bank)?.code || "";
     setForm({
       name: str(row, "name"),
-      bank: str(row, "bank"),
+      bank,
+      bankCode,
       variables: str(row, "variables"),
       active: row.active !== false,
     });
@@ -112,12 +117,26 @@ export default function VirtualPosListPage({ token }: Props) {
       setError("Sanal pos adı gerekli.");
       return;
     }
+    const bankHit = bankOptions.find((b) => b.name === bank);
+    if (!bankHit) {
+      setError("Banka, Bankalar listesinden seçilmeli.");
+      return;
+    }
+    if (!bankHit.code.trim()) {
+      setError("Seçilen bankanın Banka Kodu yok. Önce Bankalar’dan kod tanımlayın.");
+      return;
+    }
     setBusy(true);
     try {
       await saveRow({
         id: editId || `new-${Date.now()}`,
         active: form.active,
-        data: { name, bank, variables: form.variables.trim() },
+        data: {
+          name,
+          bank: bankHit.name,
+          bankCode: bankHit.code.trim(),
+          variables: form.variables.trim(),
+        },
       });
       closeModal();
       setDbError("");
@@ -144,6 +163,12 @@ export default function VirtualPosListPage({ token }: Props) {
   const tableColumns: TahsilatTableColumn<TahsilatAdminRow>[] = [
     { id: "name", label: "Sanal Pos", accessor: (r) => str(r, "name") },
     { id: "bank", label: "Banka", accessor: (r) => str(r, "bank") },
+    {
+      id: "bankCode",
+      label: "Banka Kodu",
+      mono: true,
+      accessor: (r) => str(r, "bankCode") || "—",
+    },
     {
       id: "status",
       label: "Durum",
@@ -185,7 +210,7 @@ export default function VirtualPosListPage({ token }: Props) {
               strokeWidth={2}
               style={{ display: "inline", marginRight: 10, verticalAlign: -4 }}
             />
-            Ana Sanal Poslar
+            Sanal Pos Tanımları
           </h1>
         </div>
         <button type="button" className="bin-add" onClick={openCreate} disabled={loading || saving}>
@@ -195,8 +220,8 @@ export default function VirtualPosListPage({ token }: Props) {
       </div>
 
       <p className="bin-hint">
-        Banka alanı Bankalar listesinden gelir. Değişkenler alanı adaptör yapılandırması için
-        (JSON veya serbest metin).
+        Banka ve banka kodu Bankalar listesine bağlıdır; kod değişince bu kayıtlar da güncellenir.
+        Değişkenler alanı adaptör yapılandırması içindir.
       </p>
 
       {dbError ? (
@@ -221,6 +246,7 @@ export default function VirtualPosListPage({ token }: Props) {
           columns: [
             { key: "name", label: "Sanal Pos", aliases: ["ad"], required: true },
             { key: "bank", label: "Banka", aliases: ["banka adı"], required: true },
+            { key: "bankCode", label: "Banka Kodu", aliases: ["kod"], required: false },
             { key: "variables", label: "Değişkenler", aliases: ["json"] },
           ],
           validateRow: (cells) => {
@@ -228,15 +254,23 @@ export default function VirtualPosListPage({ token }: Props) {
             if (!cells.bank.trim()) return "Banka gerekli";
             return null;
           },
-          mapRow: (cells, index) => ({
-            id: `import-${Date.now()}-${index}`,
-            active: true,
-            data: {
-              name: cells.name.trim(),
-              bank: cells.bank.trim(),
-              variables: cells.variables.trim(),
-            },
-          }),
+          mapRow: (cells, index) => {
+            const bank = cells.bank.trim();
+            const bankCode =
+              cells.bankCode.trim() ||
+              bankOptions.find((b) => b.name === bank)?.code.trim() ||
+              "";
+            return {
+              id: `import-${Date.now()}-${index}`,
+              active: true,
+              data: {
+                name: cells.name.trim(),
+                bank,
+                bankCode,
+                variables: cells.variables.trim(),
+              },
+            };
+          },
           onConfirm: async (imported) => {
             const existing = new Set(
               rows.map((r) => `${str(r, "name")}|${str(r, "bank")}`.toLocaleLowerCase("tr-TR")),
@@ -260,7 +294,7 @@ export default function VirtualPosListPage({ token }: Props) {
             <div className="bin-modal-head">
               <div>
                 <h2>{editId ? "Sanal Pos Düzenle" : "Yeni Sanal Pos"}</h2>
-                <p>Sanal pos bilgilerini girin.</p>
+                <p>Banka seçimi Bankalar listesine bağlıdır.</p>
               </div>
               <button type="button" className="bin-modal-close" onClick={closeModal}>
                 <X size={18} />
@@ -271,14 +305,30 @@ export default function VirtualPosListPage({ token }: Props) {
                 <label>
                   Banka <em>*</em>
                 </label>
-                <select value={form.bank} onChange={(e) => setForm((f) => ({ ...f, bank: e.target.value }))}>
+                <select
+                  value={form.bank}
+                  onChange={(e) => {
+                    const name = e.target.value;
+                    const hit = bankOptions.find((b) => b.name === name);
+                    setForm((f) => ({
+                      ...f,
+                      bank: name,
+                      bankCode: hit?.code || "",
+                    }));
+                  }}
+                >
                   <option value="">Seçiniz</option>
-                  {bankNames.map((b) => (
-                    <option key={b} value={b}>
-                      {b}
+                  {bankOptions.map((b) => (
+                    <option key={`${b.code}|${b.name}`} value={b.name}>
+                      {b.code ? `${b.name} (${b.code})` : b.name}
                     </option>
                   ))}
                 </select>
+                {form.bank ? (
+                  <small className="bank-logo-hint">
+                    Banka kodu: {form.bankCode.trim() || "— (Bankalar’da tanımlayın)"}
+                  </small>
+                ) : null}
               </div>
               <div className="bin-field">
                 <label>

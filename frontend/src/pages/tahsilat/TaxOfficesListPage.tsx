@@ -1,7 +1,7 @@
 import gsap from "gsap";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Building2, Check, Pencil, Plus, Trash2, X } from "lucide-react";
-import type { TahsilatAdminRow } from "./tahsilatApi";
+import { fetchTahsilatResource, type TahsilatAdminRow } from "./tahsilatApi";
 import { str, useTahsilatDb } from "./useTahsilatDb";
 import { TahsilatDataTable, type TahsilatTableColumn } from "./widgets/TahsilatDataTable";
 import "./binList.css";
@@ -11,11 +11,15 @@ const emptyForm: FormState = { name: "", code: "", city: "", district: "", activ
 
 type Props = { token: string };
 
+function trKey(value: string) {
+  return value.trim().toLocaleLowerCase("tr-TR");
+}
+
 function rowCity(row: TahsilatAdminRow) {
   return str(row, "city") || str(row, "province");
 }
 
-/** Vergi Daireleri — MySQL (AnyPay: name / city / district) */
+/** Vergi Daireleri — MySQL; il/ilçe Lokasyonlar (provinces/districts) ile bağlı */
 export default function TaxOfficesListPage({ token }: Props) {
   const {
     rows,
@@ -27,6 +31,8 @@ export default function TaxOfficesListPage({ token }: Props) {
     removeRow,
     persistBulk,
   } = useTahsilatDb(token, "tax-offices");
+  const [provinces, setProvinces] = useState<TahsilatAdminRow[]>([]);
+  const [districts, setDistricts] = useState<TahsilatAdminRow[]>([]);
   const [modalOpen, setModalOpen] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [form, setForm] = useState<FormState>(emptyForm);
@@ -34,6 +40,50 @@ export default function TaxOfficesListPage({ token }: Props) {
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const modalRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const [p, d] = await Promise.all([
+          fetchTahsilatResource(token, "provinces"),
+          fetchTahsilatResource(token, "districts"),
+        ]);
+        if (cancelled) return;
+        setProvinces(p.rows || []);
+        setDistricts(d.rows || []);
+      } catch {
+        if (!cancelled) {
+          setProvinces([]);
+          setDistricts([]);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [token, modalOpen]);
+
+  const provinceNames = useMemo(
+    () =>
+      [...new Set(provinces.map((r) => str(r, "name")).filter(Boolean))].sort((a, b) =>
+        a.localeCompare(b, "tr"),
+      ),
+    [provinces],
+  );
+
+  const districtNames = useMemo(() => {
+    if (!form.city.trim()) return [] as string[];
+    const cityKey = trKey(form.city);
+    return [
+      ...new Set(
+        districts
+          .filter((r) => trKey(str(r, "province")) === cityKey)
+          .map((r) => str(r, "name"))
+          .filter(Boolean),
+      ),
+    ].sort((a, b) => a.localeCompare(b, "tr"));
+  }, [districts, form.city]);
 
   useEffect(() => {
     if (!modalOpen && !deleteId) return;
@@ -96,11 +146,19 @@ export default function TaxOfficesListPage({ token }: Props) {
       return;
     }
     if (!city) {
-      setError("İl gerekli.");
+      setError("İl seçin (Lokasyonlar).");
+      return;
+    }
+    if (!provinceNames.some((p) => trKey(p) === trKey(city))) {
+      setError("İl, Lokasyonlar listesinden seçilmeli.");
       return;
     }
     if (!district) {
-      setError("İlçe gerekli.");
+      setError("İlçe seçin (Lokasyonlar).");
+      return;
+    }
+    if (!districtNames.some((d) => trKey(d) === trKey(district))) {
+      setError("İlçe, seçilen ile ait Lokasyonlar kaydından seçilmeli.");
       return;
     }
     const dup = rows.some(
@@ -196,6 +254,11 @@ export default function TaxOfficesListPage({ token }: Props) {
         </button>
       </div>
 
+      <p className="bin-hint">
+        İl / ilçe <strong>Lokasyonlar</strong> kataloğundan seçilir. Lokasyonda il veya ilçe adı
+        değişirse vergi daireleri otomatik güncellenir.
+      </p>
+
       {dbError ? (
         <p className="bin-hint" style={{ color: "#be123c" }} role="alert">
           {dbError}
@@ -261,7 +324,7 @@ export default function TaxOfficesListPage({ token }: Props) {
             <div className="bin-modal-head">
               <div>
                 <h2>{editId ? "Vergi Dairesi Düzenle" : "Yeni Vergi Dairesi"}</h2>
-                <p>Ad, il ve ilçe AnyPay ile aynı alanlardır.</p>
+                <p>İl ve ilçe Lokasyonlar listesinden seçilir.</p>
               </div>
               <button type="button" className="bin-modal-close" onClick={closeModal}>
                 <X size={18} />
@@ -290,19 +353,52 @@ export default function TaxOfficesListPage({ token }: Props) {
                 <label>
                   İl <em>*</em>
                 </label>
-                <input
+                <select
                   value={form.city}
-                  onChange={(e) => setForm((f) => ({ ...f, city: e.target.value }))}
-                />
+                  onChange={(e) =>
+                    setForm((f) => ({ ...f, city: e.target.value, district: "" }))
+                  }
+                >
+                  <option value="">Seçiniz</option>
+                  {form.city &&
+                  !provinceNames.some((p) => trKey(p) === trKey(form.city)) ? (
+                    <option value={form.city}>{form.city} (Lokasyonlarda yok)</option>
+                  ) : null}
+                  {provinceNames.map((p) => (
+                    <option key={p} value={p}>
+                      {p}
+                    </option>
+                  ))}
+                </select>
+                {!provinceNames.length ? (
+                  <small className="bank-logo-hint">Önce Lokasyonlar’dan il ekleyin.</small>
+                ) : null}
               </div>
               <div className="bin-field">
                 <label>
                   İlçe <em>*</em>
                 </label>
-                <input
+                <select
                   value={form.district}
                   onChange={(e) => setForm((f) => ({ ...f, district: e.target.value }))}
-                />
+                  disabled={!form.city}
+                >
+                  <option value="">Seçiniz</option>
+                  {form.district &&
+                  !districtNames.some((d) => trKey(d) === trKey(form.district)) ? (
+                    <option value={form.district}>{form.district} (Lokasyonlarda yok)</option>
+                  ) : null}
+                  {districtNames.map((d) => (
+                    <option key={d} value={d}>
+                      {d}
+                    </option>
+                  ))}
+                </select>
+                {form.city && !districtNames.length ? (
+                  <small className="bank-logo-hint">
+                    Bu ile ait ilçe yok — Lokasyonlar’dan ekleyin.
+                  </small>
+                ) : null}
               </div>
               <div className="vpos-active-row">
                 <div>

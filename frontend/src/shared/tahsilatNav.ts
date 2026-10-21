@@ -42,7 +42,7 @@ export const TAHSILAT_NAV: TahsilatNavItem[] = [
     children: [
       { id: "odeme-bankalar", label: "Bankalar", icon: "building" },
       { id: "odeme-bin", label: "BIN Listesi", icon: "layers" },
-      { id: "odeme-sanal-pos", label: "Ana Sanal Poslar", icon: "server" },
+      { id: "odeme-sanal-pos", label: "Sanal Pos Tanımları", icon: "server" },
     ],
   },
   {

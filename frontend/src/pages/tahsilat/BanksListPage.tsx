@@ -9,6 +9,7 @@ import "./binList.css";
 type FormState = {
   name: string;
   shortName: string;
+  code: string;
   logoDataUrl: string;
   gateway3dsUrl: string;
   apiUrl: string;
@@ -19,6 +20,7 @@ type FormState = {
 const emptyForm: FormState = {
   name: "",
   shortName: "",
+  code: "",
   logoDataUrl: "",
   gateway3dsUrl: "",
   apiUrl: "",
@@ -88,6 +90,7 @@ export default function BanksListPage({ token }: Props) {
     setForm({
       name: str(row, "name"),
       shortName: str(row, "shortName"),
+      code: str(row, "code"),
       logoDataUrl: str(row, "logo"),
       gateway3dsUrl: str(row, "gateway3dsUrl"),
       apiUrl: str(row, "apiUrl"),
@@ -130,8 +133,13 @@ export default function BanksListPage({ token }: Props) {
 
   async function save() {
     const name = form.name.trim();
+    const code = form.code.trim();
     if (!name) {
       setError("Banka adı gerekli.");
+      return;
+    }
+    if (!code) {
+      setError("Banka kodu gerekli (BIN / Sanal POS bağlantısı).");
       return;
     }
     const dup = rows.some(
@@ -143,12 +151,20 @@ export default function BanksListPage({ token }: Props) {
       setError("Bu banka adı zaten var.");
       return;
     }
+    const codeDup = rows.some(
+      (r) => r.id !== editId && str(r, "code").trim() !== "" && str(r, "code").trim() === code,
+    );
+    if (codeDup) {
+      setError("Bu banka kodu başka bir bankada kayıtlı.");
+      return;
+    }
     const nextRow: TahsilatAdminRow = {
       id: editId || `new-${Date.now()}`,
       active: true,
       data: {
         name,
         shortName: form.shortName.trim(),
+        code,
         logo: form.logoDataUrl,
         gateway3dsUrl: form.gateway3dsUrl.trim(),
         apiUrl: form.apiUrl.trim(),
@@ -185,6 +201,7 @@ export default function BanksListPage({ token }: Props) {
       ),
     },
     { id: "name", label: "Banka Adı", accessor: (r) => str(r, "name") },
+    { id: "code", label: "Banka Kodu", mono: true, accessor: (r) => str(r, "code") || "—" },
     { id: "shortName", label: "Kısa Ad", accessor: (r) => str(r, "shortName") || "—" },
     {
       id: "actions",
@@ -251,7 +268,8 @@ export default function BanksListPage({ token }: Props) {
       </div>
 
       <p className="bin-hint">
-        MySQL — AnyPay <code>/v1/tahsilat/banks</code>; BIN formundaki Banka seçimi buradan.
+        MySQL — AnyPay <code>/v1/tahsilat/banks</code>. Banka kodu BIN Listesi ve Sanal Pos
+        Tanımları ile bağlıdır; kod değişince bağlı kayıtlar güncellenir.
       </p>
 
       {dbError ? (
@@ -275,18 +293,24 @@ export default function BanksListPage({ token }: Props) {
           templateFileName: "bankalar-sablon.xlsx",
           columns: [
             { key: "name", label: "Banka Adı", aliases: ["banka", "ad"], required: true },
+            { key: "code", label: "Banka Kodu", aliases: ["kod", "bankcode"], required: true, sample: "62" },
             { key: "shortName", label: "Kısa Ad", aliases: ["kısa ad"] },
             { key: "gateway3dsUrl", label: "3DS Gateway URL", aliases: ["3ds"] },
             { key: "apiUrl", label: "API URL" },
             { key: "xmlUrl", label: "XML Servis URL", aliases: ["xml"] },
             { key: "securityTypes", label: "Güvenlik Tipleri", aliases: ["güvenlik tipi"] },
           ],
-          validateRow: (cells) => (!cells.name.trim() ? "Banka adı gerekli" : null),
+          validateRow: (cells) => {
+            if (!cells.name.trim()) return "Banka adı gerekli";
+            if (!cells.code.trim()) return "Banka kodu gerekli";
+            return null;
+          },
           mapRow: (cells, index) => ({
             id: `import-${Date.now()}-${index}`,
             active: true,
             data: {
               name: cells.name.trim(),
+              code: cells.code.trim(),
               shortName: cells.shortName.trim(),
               logo: "",
               gateway3dsUrl: cells.gateway3dsUrl.trim(),
@@ -343,14 +367,25 @@ export default function BanksListPage({ token }: Props) {
                   />
                 </div>
                 <div className="bin-field">
-                  <label htmlFor="bank-short">Kısa Ad</label>
+                  <label htmlFor="bank-code">
+                    Banka Kodu <em>*</em>
+                  </label>
                   <input
-                    id="bank-short"
-                    value={form.shortName}
-                    onChange={(e) => setForm((f) => ({ ...f, shortName: e.target.value }))}
-                    placeholder="Kısa Ad"
+                    id="bank-code"
+                    value={form.code}
+                    onChange={(e) => setForm((f) => ({ ...f, code: e.target.value }))}
+                    placeholder="Örn. 62"
                   />
                 </div>
+              </div>
+              <div className="bin-field">
+                <label htmlFor="bank-short">Kısa Ad</label>
+                <input
+                  id="bank-short"
+                  value={form.shortName}
+                  onChange={(e) => setForm((f) => ({ ...f, shortName: e.target.value }))}
+                  placeholder="Kısa Ad"
+                />
               </div>
 
               <div className="bin-field">

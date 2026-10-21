@@ -30,7 +30,7 @@ export default function BinListPage({ token }: Props) {
     removeRow,
     persistBulk,
   } = useTahsilatDb(token, "bins");
-  const [bankOptions, setBankOptions] = useState<string[]>([]);
+  const [bankOptions, setBankOptions] = useState<Array<{ name: string; code: string }>>([]);
   const [typeOptions, setTypeOptions] = useState<string[]>([]);
   const [brandOptions, setBrandOptions] = useState<string[]>([]);
   const [kindOptions, setKindOptions] = useState<string[]>([]);
@@ -56,9 +56,9 @@ export default function BinListPage({ token }: Props) {
         setBankOptions(
           banks.rows
             .filter((r) => r.active !== false)
-            .map((r) => field(r, "name"))
-            .filter(Boolean)
-            .sort((a, b) => a.localeCompare(b, "tr")),
+            .map((r) => ({ name: field(r, "name"), code: field(r, "code") }))
+            .filter((b) => b.name)
+            .sort((a, b) => a.name.localeCompare(b.name, "tr")),
         );
         setTypeOptions(types.rows.map((r) => field(r, "name")).filter(Boolean));
         setBrandOptions(brands.rows.map((r) => field(r, "name")).filter(Boolean));
@@ -176,6 +176,15 @@ export default function BinListPage({ token }: Props) {
       setError("Tüm alanları doldurun.");
       return;
     }
+    const bankHit = bankOptions.find((b) => b.name === form.bank);
+    if (!bankHit) {
+      setError("Banka, Bankalar listesinden seçilmeli.");
+      return;
+    }
+    if (!bankHit.code.trim()) {
+      setError("Seçilen bankanın Banka Kodu yok. Önce Bankalar’dan kod tanımlayın.");
+      return;
+    }
     const dup = rows.some((r) => str(r, "bin") === bin && r.id !== editId);
     if (dup) {
       setError("Bu BIN zaten kayıtlı.");
@@ -186,7 +195,8 @@ export default function BinListPage({ token }: Props) {
       active: true,
       data: {
         bin,
-        bank: form.bank,
+        bank: bankHit.name,
+        bankCode: bankHit.code.trim(),
         type: form.type,
         brand: form.brand,
         kind: form.kind,
@@ -237,8 +247,8 @@ export default function BinListPage({ token }: Props) {
       </div>
 
       <p className="bin-hint">
-        Veriler MySQL’de tutulur. AnyPay anahtarı açıkken{" "}
-        <code>/v1/tahsilat/bins</code> üzerinden çeker.
+        Banka seçimi Bankalar listesine bağlıdır; <strong>Banka Kodu</strong> otomatik yazılır.
+        AnyPay <code>/v1/tahsilat/bins</code> üzerinden çeker.
       </p>
       {loading ? <p className="bin-hint">Yükleniyor…</p> : null}
       {dbError ? (
@@ -298,16 +308,21 @@ export default function BinListPage({ token }: Props) {
               : /^(hayır|hayir|bireysel)/i.test(kindRaw) || !kindRaw
                 ? "Bireysel Kart"
                 : kindRaw;
+            const bankName = cells.bank.trim();
+            const bankCode =
+              cells.bankCode.trim() ||
+              bankOptions.find((b) => b.name === bankName)?.code.trim() ||
+              "";
             return {
               id: `import-${Date.now()}-${index}`,
               active: true,
               data: {
                 bin,
-                bank: cells.bank.trim(),
+                bank: bankName,
                 type,
                 brand,
                 kind,
-                bankCode: cells.bankCode.trim(),
+                bankCode,
                 productClass: cells.productClass.trim(),
                 cardGroup: cells.cardGroup.trim(),
                 installment: cells.installment.trim(),
@@ -373,11 +388,17 @@ export default function BinListPage({ token }: Props) {
                 >
                   <option value="">Seçiniz</option>
                   {bankOptions.map((b) => (
-                    <option key={b} value={b}>
-                      {b}
+                    <option key={`${b.code}|${b.name}`} value={b.name}>
+                      {b.code ? `${b.name} (${b.code})` : b.name}
                     </option>
                   ))}
                 </select>
+                {form.bank ? (
+                  <small className="bank-logo-hint">
+                    Banka kodu:{" "}
+                    {bankOptions.find((b) => b.name === form.bank)?.code.trim() || "— (Bankalar’da tanımlayın)"}
+                  </small>
+                ) : null}
               </div>
               <div className="bin-field-row">
                 <div className="bin-field">

@@ -144,7 +144,198 @@ function mapIncomingData(
   return mapped;
 }
 
-/** Tek satır ekle veya güncelle (diğer satırlara dokunmaz). */
+function pickIncoming(data: Record<string, unknown>, ...keys: string[]): string {
+  for (const key of keys) {
+    const hit = Object.entries(data).find(([name]) => columnKey(name) === columnKey(key));
+    if (hit?.[1] != null && String(hit[1]).trim()) return String(hit[1]).trim();
+  }
+  return "";
+}
+
+async function resourceTableMeta(resource: TahsilatResource) {
+  const category = await ensureTahsilatResource(resource);
+  const schema = await getSchema(category.id);
+  const tableName =
+    (schema.category as { tableName?: string }).tableName || category.table_name;
+  if (!tableName) return null;
+  const colSql = (name: string) => {
+    const col = schema.columns.find((c) => columnKey(c.name) === columnKey(name));
+    return col ? col.sqlName || col.name : null;
+  };
+  return { tableName, colSql, schema };
+}
+
+async function readRowFields(
+  tableName: string,
+  id: number,
+  sqlNames: string[],
+): Promise<Record<string, string>> {
+  const wanted = sqlNames.filter(Boolean);
+  if (!wanted.length) return {};
+  const [rows] = await pool.query<any[]>(
+    `SELECT ${wanted.map(identifier).join(",")} FROM ${identifier(tableName)} WHERE id=? LIMIT 1`,
+    [id],
+  );
+  const row = rows[0] || {};
+  const out: Record<string, string> = {};
+  for (const name of wanted) out[name] = String(row[name] ?? "").trim();
+  return out;
+}
+
+/**
+ * Banka code/ad değişince BIN + Sanal POS referanslarını güncelle (bağ kopmasın).
+ * Eşleme: bankCode öncelikli; kod yoksa banka adı.
+ */
+async function cascadeBankIdentity(opts: {
+  oldCode: string;
+  newCode: string;
+  oldName: string;
+  newName: string;
+}) {
+  const { oldCode, newCode, oldName, newName } = opts;
+  if (!newName && !newCode) return;
+  if (oldCode === newCode && oldName === newName) return;
+
+  const targets: Array<{ resource: TahsilatResource; codeField: string; nameField: string }> = [
+    { resource: "bins", codeField: "bankCode", nameField: "bank" },
+    { resource: "virtual-pos", codeField: "bankCode", nameField: "bank" },
+  ];
+
+  for (const target of targets) {
+    const meta = await resourceTableMeta(target.resource);
+    if (!meta) continue;
+    const codeCol = meta.colSql(target.codeField);
+    const nameCol = meta.colSql(target.nameField);
+    if (!nameCol) continue;
+
+    const sets: string[] = [];
+    const values: unknown[] = [];
+    if (nameCol && newName) {
+      sets.push(`${identifier(nameCol)}=?`);
+      values.push(newName);
+    }
+    if (codeCol && newCode) {
+      sets.push(`${identifier(codeCol)}=?`);
+      values.push(newCode);
+    }
+    if (!sets.length) continue;
+
+    // Kod varsa kodla; yoksa adla eşle (eski kayıtlarda bankCode boş olabilir)
+    const where: string[] = [];
+    const whereVals: unknown[] = [];
+    if (codeCol && oldCode) {
+      where.push(`${identifier(codeCol)}=?`);
+      whereVals.push(oldCode);
+      if (oldName) {
+        where.push(
+          `(${identifier(codeCol)} IS NULL OR TRIM(${identifier(codeCol)})='') AND ${identifier(nameCol)}=?`,
+        );
+        whereVals.push(oldName);
+      }
+    } else if (oldName) {
+      where.push(`${identifier(nameCol)}=?`);
+      whereVals.push(oldName);
+    }
+    if (!where.length) continue;
+
+    await pool.query(
+      `UPDATE ${identifier(meta.tableName)} SET ${sets.join(",")} WHERE ${where.join(" OR ")}`,
+      [...values, ...whereVals],
+    );
+    if (target.resource === "bins") invalidateBinCache();
+  }
+}
+
+/** İl adı değişince vergi daireleri + ilçe/mahalle province alanları */
+async function cascadeProvinceName(oldName: string, newName: string) {
+  if (!oldName || !newName || oldName === newName) return;
+
+  const tax = await resourceTableMeta("tax-offices");
+  if (tax) {
+    const cityCol = tax.colSql("city");
+    const provinceCol = tax.colSql("province");
+    if (cityCol) {
+      await pool.query(
+        `UPDATE ${identifier(tax.tableName)} SET ${identifier(cityCol)}=? WHERE ${identifier(cityCol)}=?`,
+        [newName, oldName],
+      );
+    }
+    if (provinceCol) {
+      await pool.query(
+        `UPDATE ${identifier(tax.tableName)} SET ${identifier(provinceCol)}=? WHERE ${identifier(provinceCol)}=?`,
+        [newName, oldName],
+      );
+    }
+  }
+
+  for (const resource of ["districts", "neighborhoods"] as const) {
+    const meta = await resourceTableMeta(resource);
+    if (!meta) continue;
+    const provinceCol = meta.colSql("province");
+    if (!provinceCol) continue;
+    await pool.query(
+      `UPDATE ${identifier(meta.tableName)} SET ${identifier(provinceCol)}=? WHERE ${identifier(provinceCol)}=?`,
+      [newName, oldName],
+    );
+  }
+}
+
+/** İlçe adı değişince vergi daireleri + mahalle district (aynı il içinde) */
+async function cascadeDistrictName(opts: {
+  oldDistrict: string;
+  newDistrict: string;
+  province: string;
+}) {
+  const { oldDistrict, newDistrict, province } = opts;
+  if (!oldDistrict || !newDistrict || oldDistrict === newDistrict) return;
+
+  const tax = await resourceTableMeta("tax-offices");
+  if (tax) {
+    const districtCol = tax.colSql("district");
+    const cityCol = tax.colSql("city");
+    const provinceCol = tax.colSql("province");
+    if (districtCol) {
+      if (cityCol && province) {
+        await pool.query(
+          `UPDATE ${identifier(tax.tableName)} SET ${identifier(districtCol)}=?
+           WHERE ${identifier(districtCol)}=? AND (${identifier(cityCol)}=?${
+             provinceCol ? ` OR ${identifier(provinceCol)}=?` : ""
+           })`,
+          provinceCol
+            ? [newDistrict, oldDistrict, province, province]
+            : [newDistrict, oldDistrict, province],
+        );
+      } else {
+        await pool.query(
+          `UPDATE ${identifier(tax.tableName)} SET ${identifier(districtCol)}=? WHERE ${identifier(districtCol)}=?`,
+          [newDistrict, oldDistrict],
+        );
+      }
+    }
+  }
+
+  const neigh = await resourceTableMeta("neighborhoods");
+  if (neigh) {
+    const districtCol = neigh.colSql("district");
+    const provinceCol = neigh.colSql("province");
+    if (districtCol) {
+      if (provinceCol && province) {
+        await pool.query(
+          `UPDATE ${identifier(neigh.tableName)} SET ${identifier(districtCol)}=?
+           WHERE ${identifier(districtCol)}=? AND ${identifier(provinceCol)}=?`,
+          [newDistrict, oldDistrict, province],
+        );
+      } else {
+        await pool.query(
+          `UPDATE ${identifier(neigh.tableName)} SET ${identifier(districtCol)}=? WHERE ${identifier(districtCol)}=?`,
+          [newDistrict, oldDistrict],
+        );
+      }
+    }
+  }
+}
+
+/** Tek satır ekle veya güncelle; banka/lokasyon değişiminde bağlı kayıtları günceller. */
 export async function adminUpsertTahsilatRow(
   resource: string,
   input: {
@@ -172,7 +363,43 @@ export async function adminUpsertTahsilatRow(
   let action: "create" | "update" = existingId ? "update" : "create";
   let rowId = existingId ? String(existingId) : "";
 
+  let beforeBank: { code: string; name: string } | null = null;
+  let beforeProvince: string | null = null;
+  let beforeDistrict: { name: string; province: string } | null = null;
+
   if (existingId) {
+    if (resource === "banks") {
+      const codeCol = schema.columns.find((c) => columnKey(c.name) === "code");
+      const nameCol = schema.columns.find((c) => columnKey(c.name) === "name");
+      const sqls = [codeCol?.sqlName || codeCol?.name, nameCol?.sqlName || nameCol?.name].filter(
+        Boolean,
+      ) as string[];
+      const raw = await readRowFields(tableName, existingId, sqls);
+      beforeBank = {
+        code: codeCol ? raw[codeCol.sqlName || codeCol.name] || "" : "",
+        name: nameCol ? raw[nameCol.sqlName || nameCol.name] || "" : "",
+      };
+    }
+    if (resource === "provinces") {
+      const nameCol = schema.columns.find((c) => columnKey(c.name) === "name");
+      if (nameCol) {
+        const raw = await readRowFields(tableName, existingId, [nameCol.sqlName || nameCol.name]);
+        beforeProvince = raw[nameCol.sqlName || nameCol.name] || "";
+      }
+    }
+    if (resource === "districts") {
+      const nameCol = schema.columns.find((c) => columnKey(c.name) === "name");
+      const provinceCol = schema.columns.find((c) => columnKey(c.name) === "province");
+      const sqls = [nameCol?.sqlName || nameCol?.name, provinceCol?.sqlName || provinceCol?.name].filter(
+        Boolean,
+      ) as string[];
+      const raw = await readRowFields(tableName, existingId, sqls);
+      beforeDistrict = {
+        name: nameCol ? raw[nameCol.sqlName || nameCol.name] || "" : "",
+        province: provinceCol ? raw[provinceCol.sqlName || provinceCol.name] || "" : "",
+      };
+    }
+
     const [found] = await pool.query<any[]>(
       `SELECT id FROM ${identifier(tableName)} WHERE id=? LIMIT 1`,
       [existingId],
@@ -204,6 +431,31 @@ export async function adminUpsertTahsilatRow(
 
   if (resource === "companies" && existingId) {
     await ensureCompanyApiKey(String(existingId));
+  }
+
+  if (resource === "banks" && beforeBank) {
+    const newCode = pickIncoming(incomingData, "code") || beforeBank.code;
+    const newName = pickIncoming(incomingData, "name") || beforeBank.name;
+    await cascadeBankIdentity({
+      oldCode: beforeBank.code,
+      newCode,
+      oldName: beforeBank.name,
+      newName,
+    });
+  }
+  if (resource === "provinces" && beforeProvince) {
+    const newName = pickIncoming(incomingData, "name") || beforeProvince;
+    await cascadeProvinceName(beforeProvince, newName);
+  }
+  if (resource === "districts" && beforeDistrict) {
+    const newDistrict = pickIncoming(incomingData, "name") || beforeDistrict.name;
+    const province =
+      pickIncoming(incomingData, "province") || beforeDistrict.province;
+    await cascadeDistrictName({
+      oldDistrict: beforeDistrict.name,
+      newDistrict,
+      province,
+    });
   }
 
   if (resource === "bins") invalidateBinCache();
