@@ -29,10 +29,37 @@ export type TahsilatListPayload = {
   category: { id: number; name: string; slug: string; tableName?: string };
   columns: Array<{ id: number; name: string; fieldType: string }>;
   rows: TahsilatAdminRow[];
+  /** Sunucudaki toplam satır (sayfalı istekte) */
+  total?: number;
 };
 
-export async function fetchTahsilatResource(token: string, resource: TahsilatResource) {
-  return request<TahsilatListPayload>(`/admin/tahsilat/${resource}`, token);
+export const TAHSILAT_PAGE_SIZES = [10, 25, 50, 100] as const;
+
+export function readTahsilatPageSize(): number {
+  try {
+    const n = Number(localStorage.getItem("tt-pagesize"));
+    if ((TAHSILAT_PAGE_SIZES as readonly number[]).includes(n)) return n;
+  } catch {
+    /* gizli sekme */
+  }
+  return 10;
+}
+
+export function writeTahsilatPageSize(n: number) {
+  try {
+    localStorage.setItem("tt-pagesize", String(n));
+  } catch {
+    /* yoksay */
+  }
+}
+
+export async function fetchTahsilatResource(
+  token: string,
+  resource: TahsilatResource,
+  page?: { limit: number; offset: number },
+) {
+  const q = page ? `?limit=${page.limit}&offset=${page.offset}` : "";
+  return request<TahsilatListPayload>(`/admin/tahsilat/${resource}${q}`, token);
 }
 
 export async function createTahsilatRow(

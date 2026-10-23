@@ -16,6 +16,8 @@ export default function CurrenciesListPage({ token }: Props) {
   const {
     rows,
     loading,
+    loadingMore,
+    total,
     saving,
     error: dbError,
     setError: setDbError,
@@ -202,6 +204,8 @@ export default function CurrenciesListPage({ token }: Props) {
         storageKey="tahsilat-currencies"
         searchPlaceholder="Ad, kısa ad veya sembol ara…"
         loading={loading}
+        loadingMore={loadingMore}
+        totalCount={total}
         emptyTitle="Henüz para birimi yok"
         emptyHint="İlk para birimini ekleyin veya Excel'den içe aktarın."
         exportFileName="para-birimleri"

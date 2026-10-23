@@ -35,6 +35,8 @@ export default function VirtualPosListPage({ token }: Props) {
   const {
     rows,
     loading,
+    loadingMore,
+    total,
     saving,
     error: dbError,
     setError: setDbError,
@@ -267,6 +269,8 @@ export default function VirtualPosListPage({ token }: Props) {
         storageKey="tahsilat-virtual-pos"
         searchPlaceholder="Sanal pos veya banka ara…"
         loading={loading}
+        loadingMore={loadingMore}
+        totalCount={total}
         emptyTitle="Henüz sanal pos yok"
         emptyHint="İlk sanal pos kaydını ekleyin veya Excel'den içe aktarın."
         exportFileName="sanal-poslar"

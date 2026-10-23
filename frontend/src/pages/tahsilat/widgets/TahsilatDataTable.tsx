@@ -10,6 +10,7 @@ import {
   Search,
   X,
 } from "lucide-react";
+import { readTahsilatPageSize, TAHSILAT_PAGE_SIZES, writeTahsilatPageSize } from "../tahsilatApi";
 import { ExcelImportModal, type ExcelImportColumn } from "./ExcelImportModal";
 import "./tahsilatDataTable.css";
 
@@ -41,6 +42,10 @@ type Props<T> = {
   storageKey: string;
   searchPlaceholder?: string;
   loading?: boolean;
+  /** İlk sayfa görünürken kalan kayıtlar arkada geliyor */
+  loadingMore?: boolean;
+  /** Sunucudaki toplam — sayfa 2 hazır olmadan da sayaç doğru kalsın */
+  totalCount?: number;
   emptyTitle?: string;
   emptyHint?: string;
   exportFileName?: string;
@@ -72,6 +77,8 @@ export function TahsilatDataTable<T>({
   storageKey,
   searchPlaceholder = "Ara…",
   loading = false,
+  loadingMore = false,
+  totalCount,
   emptyTitle = "Kayıt yok",
   emptyHint = "Yeni kayıt ekleyin veya Excel içe aktarın.",
   exportFileName = "tahsilat",
@@ -88,7 +95,7 @@ export function TahsilatDataTable<T>({
   const [filterOp, setFilterOp] = useState<FilterOp>("contains");
   const [filterVal, setFilterVal] = useState("");
   const [page, setPage] = useState(0);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState(readTahsilatPageSize);
   const toolbarRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -96,8 +103,12 @@ export function TahsilatDataTable<T>({
   }, [storageKey, visibility]);
 
   useEffect(() => {
+    writeTahsilatPageSize(pageSize);
+  }, [pageSize]);
+
+  useEffect(() => {
     setPage(0);
-  }, [query, filterVal, filterCol, filterOp, pageSize, rows.length]);
+  }, [query, filterVal, filterCol, filterOp, pageSize]);
 
   useEffect(() => {
     if (!openPanel) return;
@@ -135,7 +146,9 @@ export function TahsilatDataTable<T>({
     });
   }, [rows, query, filterVal, filterCol, filterOp, columns]);
 
-  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const searching = Boolean(query.trim() || filterVal.trim());
+  const listed = searching ? filtered.length : Math.max(filtered.length, totalCount ?? filtered.length);
+  const pageCount = Math.max(1, Math.ceil(listed / pageSize));
   const safePage = Math.min(page, pageCount - 1);
   const slice = filtered.slice(safePage * pageSize, safePage * pageSize + pageSize);
 
@@ -210,8 +223,8 @@ export function TahsilatDataTable<T>({
     setOpenPanel(null);
   }
 
-  const from = filtered.length ? safePage * pageSize + 1 : 0;
-  const to = Math.min(filtered.length, (safePage + 1) * pageSize);
+  const from = listed ? safePage * pageSize + 1 : 0;
+  const to = Math.min(listed, (safePage + 1) * pageSize);
 
   return (
     <>
@@ -416,10 +429,16 @@ export function TahsilatDataTable<T>({
             </table>
           ) : (
             <div className="tt-empty">
-              <strong>{loading ? "Yükleniyor…" : query || filterVal ? "Eşleşen kayıt yok" : emptyTitle}</strong>
+              <strong>
+                {loading || (loadingMore && !searching)
+                  ? "Yükleniyor…"
+                  : query || filterVal
+                    ? "Eşleşen kayıt yok"
+                    : emptyTitle}
+              </strong>
               <span>
-                {loading
-                  ? "Veritabanından okunuyor."
+                {loading || (loadingMore && !searching)
+                  ? "Kayıtlar geliyor."
                   : query || filterVal
                     ? "Arama veya filtreyi değiştirin."
                     : emptyHint}
@@ -435,7 +454,7 @@ export function TahsilatDataTable<T>({
               value={pageSize}
               onChange={(e) => setPageSize(Number(e.target.value) || 10)}
             >
-              {[10, 25, 50, 100].map((n) => (
+              {TAHSILAT_PAGE_SIZES.map((n) => (
                 <option key={n} value={n}>
                   {n}
                 </option>
@@ -444,7 +463,7 @@ export function TahsilatDataTable<T>({
           </label>
           <div className="tt-page-btns">
             <span>
-              {from}–{to} / {filtered.length}
+              {from}–{to} / {listed}
             </span>
             <button
               type="button"

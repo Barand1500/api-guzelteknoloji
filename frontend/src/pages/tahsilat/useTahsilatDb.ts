@@ -1,32 +1,68 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   bulkUpsertTahsilat,
   createTahsilatRow,
   deleteTahsilatRow,
   fetchTahsilatResource,
+  readTahsilatPageSize,
   updateTahsilatRow,
   type TahsilatAdminRow,
   type TahsilatResource,
 } from "./tahsilatApi";
 
 /** Tahsilat sayfaları: MySQL — tekil ekle/güncelle/sil (kalıcı) */
+function mergeRows(prev: TahsilatAdminRow[], chunk: TahsilatAdminRow[]) {
+  if (!chunk.length) return prev;
+  const seen = new Set(prev.map((r) => r.id));
+  const add = chunk.filter((r) => !seen.has(r.id));
+  return add.length ? [...prev, ...add] : prev;
+}
+
 export function useTahsilatDb(token: string, resource: TahsilatResource) {
   const [rows, setRows] = useState<TahsilatAdminRow[]>([]);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const ticketRef = useRef(0);
 
   const reload = useCallback(async () => {
+    const ticket = ++ticketRef.current;
     setLoading(true);
+    setLoadingMore(false);
     setError("");
     try {
-      const data = await fetchTahsilatResource(token, resource);
-      setRows(data.rows || []);
+      const pageSize = readTahsilatPageSize();
+      const first = await fetchTahsilatResource(token, resource, { limit: pageSize, offset: 0 });
+      if (ticket !== ticketRef.current) return;
+      const firstRows = first.rows || [];
+      const all = first.total ?? firstRows.length;
+      setRows(firstRows);
+      setTotal(all);
+      setLoading(false);
+      if (firstRows.length >= all) return;
+      setLoadingMore(true);
+      let offset = firstRows.length;
+      while (offset < all && ticket === ticketRef.current) {
+        const more = await fetchTahsilatResource(token, resource, { limit: 250, offset });
+        if (ticket !== ticketRef.current) return;
+        const chunk = more.rows || [];
+        if (!chunk.length) break;
+        setRows((prev) => mergeRows(prev, chunk));
+        if (typeof more.total === "number") setTotal(more.total);
+        offset += chunk.length;
+      }
     } catch (err) {
+      if (ticket !== ticketRef.current) return;
       setError(err instanceof Error ? err.message : "Yükleme başarısız");
       setRows([]);
+      setTotal(0);
     } finally {
-      setLoading(false);
+      if (ticket === ticketRef.current) {
+        setLoading(false);
+        setLoadingMore(false);
+      }
     }
   }, [token, resource]);
 
@@ -36,7 +72,9 @@ export function useTahsilatDb(token: string, resource: TahsilatResource) {
 
   const saveRow = useCallback(
     async (row: TahsilatAdminRow) => {
+      const ticket = ++ticketRef.current;
       setSaving(true);
+      setLoadingMore(false);
       setError("");
       try {
         const payload = { active: row.active !== false, data: row.data };
@@ -44,7 +82,9 @@ export function useTahsilatDb(token: string, resource: TahsilatResource) {
         const data = isDbId
           ? await updateTahsilatRow(token, resource, row.id, payload)
           : await createTahsilatRow(token, resource, payload);
+        if (ticket !== ticketRef.current) return data.rows;
         setRows(data.rows || []);
+        setTotal((data.rows || []).length);
         return data.rows;
       } catch (err) {
         const message = err instanceof Error ? err.message : "Kayıt başarısız";
@@ -59,7 +99,9 @@ export function useTahsilatDb(token: string, resource: TahsilatResource) {
 
   const removeRow = useCallback(
     async (id: string) => {
+      const ticket = ++ticketRef.current;
       setSaving(true);
+      setLoadingMore(false);
       setError("");
       try {
         if (!/^[1-9]\d*$/.test(id)) {
@@ -67,7 +109,9 @@ export function useTahsilatDb(token: string, resource: TahsilatResource) {
           return;
         }
         const data = await deleteTahsilatRow(token, resource, id);
+        if (ticket !== ticketRef.current) return data.rows;
         setRows(data.rows || []);
+        setTotal((data.rows || []).length);
         return data.rows;
       } catch (err) {
         const message = err instanceof Error ? err.message : "Silme başarısız";
@@ -83,7 +127,9 @@ export function useTahsilatDb(token: string, resource: TahsilatResource) {
   /** Toplu ekleme — mevcut satırları silmez */
   const persistBulk = useCallback(
     async (next: TahsilatAdminRow[]) => {
+      const ticket = ++ticketRef.current;
       setSaving(true);
+      setLoadingMore(false);
       setError("");
       try {
         const data = await bulkUpsertTahsilat(
@@ -95,7 +141,9 @@ export function useTahsilatDb(token: string, resource: TahsilatResource) {
             data: r.data,
           })),
         );
+        if (ticket !== ticketRef.current) return data.rows;
         setRows(data.rows || []);
+        setTotal((data.rows || []).length);
         return data.rows;
       } catch (err) {
         const message = err instanceof Error ? err.message : "Toplu kayıt başarısız";
@@ -111,7 +159,9 @@ export function useTahsilatDb(token: string, resource: TahsilatResource) {
   return {
     rows,
     setRows,
+    total,
     loading,
+    loadingMore,
     saving,
     error,
     setError,

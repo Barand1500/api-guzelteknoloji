@@ -24,6 +24,8 @@ export default function TaxOfficesListPage({ token }: Props) {
   const {
     rows,
     loading,
+    loadingMore,
+    total,
     saving,
     error: dbError,
     setError: setDbError,
@@ -272,6 +274,8 @@ export default function TaxOfficesListPage({ token }: Props) {
         storageKey="tahsilat-tax-offices"
         searchPlaceholder="Vergi dairesi, il veya ilçe ara…"
         loading={loading}
+        loadingMore={loadingMore}
+        totalCount={total}
         emptyTitle="Henüz vergi dairesi yok"
         emptyHint="İlk kaydı ekleyin veya Excel'den içe aktarın."
         exportFileName="vergi-daireleri"

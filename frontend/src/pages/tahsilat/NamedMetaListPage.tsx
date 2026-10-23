@@ -41,6 +41,8 @@ export default function NamedMetaListPage({
   const {
     rows,
     loading,
+    loadingMore,
+    total,
     saving,
     error: dbError,
     setError: setDbError,
@@ -214,6 +216,8 @@ export default function NamedMetaListPage({
         storageKey={storageKey}
         searchPlaceholder={searchPlaceholder || `${columnLabel} ara…`}
         loading={loading}
+        loadingMore={loadingMore}
+        totalCount={total}
         emptyTitle="Henüz kayıt yok"
         emptyHint="İlk kaydı ekleyin veya Excel'den içe aktarın."
         exportFileName={exportBase}

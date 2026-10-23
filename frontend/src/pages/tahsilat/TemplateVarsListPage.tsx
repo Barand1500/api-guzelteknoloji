@@ -36,6 +36,8 @@ export default function TemplateVarsListPage({ token }: Props) {
   const {
     rows,
     loading,
+    loadingMore,
+    total,
     saving,
     error: dbError,
     setError: setDbError,
@@ -259,6 +261,8 @@ export default function TemplateVarsListPage({ token }: Props) {
         storageKey="tahsilat-template-vars"
         searchPlaceholder="Grup veya değişken ara…"
         loading={loading}
+        loadingMore={loadingMore}
+        totalCount={total}
         emptyTitle="Henüz değişken grubu yok"
         emptyHint="İlk grubu ekleyin veya Excel'den içe aktarın."
         exportFileName="sablon-degiskenleri"

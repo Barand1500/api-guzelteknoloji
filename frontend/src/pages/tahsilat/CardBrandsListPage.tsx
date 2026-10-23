@@ -18,6 +18,8 @@ export default function CardBrandsListPage({ token }: Props) {
   const {
     rows,
     loading,
+    loadingMore,
+    total,
     saving,
     error: dbError,
     setError: setDbError,
@@ -231,6 +233,8 @@ export default function CardBrandsListPage({ token }: Props) {
         storageKey="tahsilat-card-brands"
         searchPlaceholder="Marka adı ara…"
         loading={loading}
+        loadingMore={loadingMore}
+        totalCount={total}
         emptyTitle="Henüz marka yok"
         emptyHint="İlk markayı ekleyin veya Excel'den içe aktarın."
         exportFileName="kart-markalari"

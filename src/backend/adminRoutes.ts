@@ -139,7 +139,15 @@ adminRoutes.post("/admin/tahsilat/companies/:id/api-key", async (request, respon
   response.json({ success: true, data: { ...issued, rows: list.rows } });
 });
 adminRoutes.get("/admin/tahsilat/:resource", async (request, response) => {
-  response.json({ success: true, data: await adminListTahsilat(String(request.params.resource)) });
+  const limit = Number(request.query.limit);
+  const offset = Number(request.query.offset);
+  response.json({
+    success: true,
+    data: await adminListTahsilat(String(request.params.resource), {
+      limit: Number.isFinite(limit) && limit > 0 ? limit : undefined,
+      offset: Number.isFinite(offset) && offset > 0 ? offset : 0,
+    }),
+  });
 });
 /** Tek satır ekle */
 adminRoutes.post("/admin/tahsilat/:resource", async (request, response) => {

@@ -92,6 +92,8 @@ export default function CompaniesListPage({ token }: Props) {
   const {
     rows,
     loading,
+    loadingMore,
+    total,
     error: dbError,
     setError: setDbError,
     saveRow,
@@ -438,6 +440,8 @@ export default function CompaniesListPage({ token }: Props) {
         storageKey="tahsilat-companies-v2"
         searchPlaceholder="Firma ara…"
         loading={loading}
+        loadingMore={loadingMore}
+        totalCount={total}
         emptyTitle="Henüz firma yok"
         emptyHint="Yeni Firma ile ekleyin: firma adı ve lisans bitiş tarihi yeterli, API Key otomatik üretilir."
         exportFileName="firmalar"

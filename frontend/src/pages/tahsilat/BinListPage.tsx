@@ -23,6 +23,8 @@ export default function BinListPage({ token }: Props) {
   const {
     rows,
     loading,
+    loadingMore,
+    total,
     saving,
     error: dbError,
     setError: setDbError,
@@ -264,6 +266,8 @@ export default function BinListPage({ token }: Props) {
         storageKey="tahsilat-bins"
         searchPlaceholder="BIN, banka veya marka ara…"
         loading={loading}
+        loadingMore={loadingMore}
+        totalCount={total}
         emptyTitle="Henüz BIN yok"
         emptyHint="İlk BIN kaydını ekleyin veya Excel’den içe aktarın."
         exportFileName="bin-listesi"

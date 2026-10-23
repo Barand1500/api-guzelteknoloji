@@ -295,6 +295,42 @@ async function rowValues(table: string, fields: ColumnRow[], publicOnly: boolean
   }));
 }
 
+function mapPhysicalRow(row: any, fields: ColumnRow[]) {
+  return {
+    id: String(row.id),
+    active: Boolean(row.active),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    data: Object.fromEntries(fields.map(field => {
+      const value = row[field.sql_name!];
+      const display = field.field_type === "number" && value !== null
+        ? String(value).replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "")
+        : String(value);
+      return [String(field.id), value instanceof Date ? `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, "0")}-${String(value.getDate()).padStart(2, "0")}` : value === null ? "" : display];
+    })),
+  };
+}
+
+/** İlk sayfa hızlı gelsin diye LIMIT/OFFSET — tüm tabloyu çekmez */
+export async function getSchemaPage(categoryId: number, limit: number, offset: number) {
+  const category = await categoryById(categoryId);
+  const fields = await columnRows(categoryId);
+  const table = identifier(category.table_name!);
+  const safeLimit = Math.min(500, Math.max(1, Math.trunc(limit)));
+  const safeOffset = Math.max(0, Math.trunc(offset));
+  const [countRows] = await pool.query<any[]>(`SELECT COUNT(*) AS n FROM ${table}`);
+  const total = Number(countRows[0]?.n ?? 0);
+  const [rows] = await pool.query<any[]>(
+    `SELECT * FROM ${table} ORDER BY id LIMIT ${safeLimit} OFFSET ${safeOffset}`,
+  );
+  return {
+    category: visibleCategory(category),
+    columns: fields.map(visibleColumn),
+    rows: rows.map(row => mapPhysicalRow(row, fields)),
+    total,
+  };
+}
+
 export async function getSchema(categoryId: number) {
   const category = await categoryById(categoryId);
   const fields = await columnRows(categoryId);

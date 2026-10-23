@@ -29,6 +29,8 @@ export default function BanksListPage({ token }: Props) {
   const {
     rows,
     loading,
+    loadingMore,
+    total,
     saving,
     error: dbError,
     setError: setDbError,
@@ -278,6 +280,8 @@ export default function BanksListPage({ token }: Props) {
         storageKey="tahsilat-banks"
         searchPlaceholder="Banka adı veya kısa ad ara…"
         loading={loading}
+        loadingMore={loadingMore}
+        totalCount={total}
         emptyTitle="Henüz banka yok"
         emptyHint="İlk bankayı ekleyin veya Excel'den içe aktarın."
         exportFileName="bankalar"

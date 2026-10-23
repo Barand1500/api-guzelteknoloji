@@ -3,7 +3,7 @@
  * Satır ekle / güncelle / sil — tam liste replace riskli olduğu için tekil CRUD.
  */
 import { randomUUID } from "crypto";
-import { getSchema, InputError } from "./categories.js";
+import { getSchema, getSchemaPage, InputError } from "./categories.js";
 import { invalidateBinCache } from "./binsBootstrap.js";
 import { identifier, pool } from "./database.js";
 import {
@@ -99,11 +99,14 @@ function toSqlValue(value: unknown, fieldType: string): string | number | null {
   return String(value);
 }
 
-export async function adminListTahsilat(resource: string) {
+export async function adminListTahsilat(
+  resource: string,
+  page?: { limit?: number; offset?: number },
+) {
   if (!isTahsilatResource(resource)) {
     throw new InputError("Bilinmeyen Tahsilat kaynağı", 404);
   }
-  // Liste açılınca bir kez bağları doldur (Bankalar/BIN/POS/Vergi)
+  // Bağ doldurma listeyi bekletmesin — arkada, en fazla dakikada bir
   if (
     resource === "banks" ||
     resource === "bins" ||
@@ -111,9 +114,37 @@ export async function adminListTahsilat(resource: string) {
     resource === "tax-offices"
   ) {
     const { maybeBackfillTahsilatLinks } = await import("./tahsilatLinkBackfill.js");
-    await maybeBackfillTahsilatLinks();
+    void maybeBackfillTahsilatLinks();
   }
   const category = await ensureTahsilatResource(resource);
+  const limit = page?.limit;
+  const offset = page?.offset ?? 0;
+  if (limit != null && Number.isFinite(limit) && limit > 0) {
+    const schema = await getSchemaPage(category.id, limit, offset);
+    const rows: TahsilatAdminRow[] = schema.rows.map((row) => {
+      const data: Record<string, string | number | boolean | null> = {};
+      for (const col of schema.columns) {
+        const raw = row.data?.[String(col.id)];
+        data[col.name] = raw === undefined || raw === null || raw === "" ? "" : raw;
+      }
+      return {
+        id: String(row.id),
+        active: row.active !== false,
+        data,
+      };
+    });
+    return {
+      resource: resource as TahsilatResource,
+      category: schema.category,
+      columns: schema.columns.map((c) => ({
+        id: c.id,
+        name: c.name,
+        fieldType: c.fieldType,
+      })),
+      rows,
+      total: schema.total,
+    };
+  }
   const schema = await getSchema(category.id);
   const rows: TahsilatAdminRow[] = schema.rows.map((row) => {
     const data: Record<string, string | number | boolean | null> = {};
@@ -136,6 +167,7 @@ export async function adminListTahsilat(resource: string) {
       fieldType: c.fieldType,
     })),
     rows,
+    total: rows.length,
   };
 }
 

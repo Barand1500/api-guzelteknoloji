@@ -5,8 +5,10 @@ import {
   createTahsilatRow,
   deleteTahsilatRow,
   fetchTahsilatResource,
+  readTahsilatPageSize,
   updateTahsilatRow,
   type TahsilatAdminRow,
+  type TahsilatResource,
 } from "./tahsilatApi";
 import { str } from "./useTahsilatDb";
 import { TahsilatDataTable, type TahsilatTableColumn } from "./widgets/TahsilatDataTable";
@@ -60,6 +62,8 @@ export default function LocationsListPage({ token }: Props) {
   const [districts, setDistricts] = useState<TahsilatAdminRow[]>([]);
   const [neighborhoods, setNeighborhoods] = useState<TahsilatAdminRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [total, setTotal] = useState(0);
   const [dbError, setDbError] = useState("");
   const [filterLevel, setFilterLevel] = useState<"" | Level>("");
   const [filterCountry, setFilterCountry] = useState("");
@@ -72,16 +76,23 @@ export default function LocationsListPage({ token }: Props) {
   const [busy, setBusy] = useState(false);
   const modalRef = useRef<HTMLDivElement>(null);
 
+  const loadGen = useRef(0);
+
   const reload = useCallback(async () => {
+    const ticket = ++loadGen.current;
     setLoading(true);
+    setLoadingMore(false);
     setDbError("");
+    const pageSize = readTahsilatPageSize();
+    const stale = () => ticket !== loadGen.current;
     try {
       const [c, p, d, n] = await Promise.all([
-        fetchTahsilatResource(token, "countries"),
-        fetchTahsilatResource(token, "provinces"),
-        fetchTahsilatResource(token, "districts"),
-        fetchTahsilatResource(token, "neighborhoods"),
+        fetchTahsilatResource(token, "countries", { limit: pageSize, offset: 0 }),
+        fetchTahsilatResource(token, "provinces", { limit: pageSize, offset: 0 }),
+        fetchTahsilatResource(token, "districts", { limit: pageSize, offset: 0 }),
+        fetchTahsilatResource(token, "neighborhoods", { limit: pageSize, offset: 0 }),
       ]);
+      if (stale()) return;
       let countryRows = c.rows || [];
       // İlk açılışta Türkiye yoksa oluştur
       if (!countryRows.some((r) => trKey(str(r, "name")) === "türkiye")) {
@@ -99,14 +110,50 @@ export default function LocationsListPage({ token }: Props) {
       setProvinces(p.rows || []);
       setDistricts(d.rows || []);
       setNeighborhoods(n.rows || []);
+      const totals = [c, p, d, n].map((x) => x.total ?? (x.rows || []).length);
+      setTotal(totals.reduce((s, n) => s + n, 0) + Math.max(0, countryRows.length - (c.rows || []).length));
+      setLoading(false);
+
+      const rest: Array<[TahsilatResource, TahsilatAdminRow[], number, (rows: TahsilatAdminRow[]) => void]> = [
+        ["countries", countryRows, c.total ?? countryRows.length, setCountries],
+        ["provinces", p.rows || [], p.total ?? (p.rows || []).length, setProvinces],
+        ["districts", d.rows || [], d.total ?? (d.rows || []).length, setDistricts],
+        ["neighborhoods", n.rows || [], n.total ?? (n.rows || []).length, setNeighborhoods],
+      ];
+      const pending = rest.filter(([, rows, all]) => rows.length < all);
+      if (!pending.length) return;
+      setLoadingMore(true);
+      await Promise.all(
+        pending.map(async ([resource, startRows, all, apply]) => {
+          let acc = startRows;
+          let offset = startRows.length;
+          let totalN = all;
+          while (offset < totalN && !stale()) {
+            const more = await fetchTahsilatResource(token, resource, { limit: 250, offset });
+            if (stale()) return;
+            const chunk = more.rows || [];
+            if (!chunk.length) break;
+            const seen = new Set(acc.map((r) => r.id));
+            acc = [...acc, ...chunk.filter((r) => !seen.has(r.id))];
+            apply(acc);
+            if (typeof more.total === "number") totalN = more.total;
+            offset += chunk.length;
+          }
+        }),
+      );
     } catch (err) {
+      if (stale()) return;
       setDbError(err instanceof Error ? err.message : "Lokasyonlar yüklenemedi");
       setCountries([]);
       setProvinces([]);
       setDistricts([]);
       setNeighborhoods([]);
+      setTotal(0);
     } finally {
-      setLoading(false);
+      if (!stale()) {
+        setLoading(false);
+        setLoadingMore(false);
+      }
     }
   }, [token]);
 
@@ -543,6 +590,8 @@ export default function LocationsListPage({ token }: Props) {
         storageKey="tahsilat-locations"
         searchPlaceholder="Ülke, şehir, ilçe veya mahalle ara…"
         loading={loading}
+        loadingMore={loadingMore}
+        totalCount={total}
         emptyTitle="Henüz lokasyon yok"
         emptyHint="Ülke / şehir / ilçe / mahalle ekleyin veya Excel'den içe aktarın."
         exportFileName="lokasyonlar"
