@@ -31,6 +31,8 @@ export type TahsilatListPayload = {
   rows: TahsilatAdminRow[];
   /** Sunucudaki toplam satır (sayfalı istekte) */
   total?: number;
+  /** active=1 sayısı */
+  active?: number;
 };
 
 export const TAHSILAT_PAGE_SIZES = [10, 25, 50, 100] as const;

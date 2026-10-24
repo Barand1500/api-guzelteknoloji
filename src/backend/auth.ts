@@ -79,15 +79,26 @@ function smtpTransport(settings: SmtpSettings) {
   });
 }
 
+const SESSION_TTL = "30d";
+
 export function requireAuth(request: Request, response: Response, next: NextFunction) {
   const token = request.headers.authorization?.replace(/^Bearer\s+/i, "");
   if (!token) return response.status(401).json({ success: false, message: "Oturum gerekli" });
   try {
-    const user = jwt.verify(token, secret!) as { email?: string };
+    const user = jwt.verify(token, secret!) as jwt.JwtPayload & { email?: string };
     if (user.email !== adminEmail) throw new Error("Hesap geçersiz");
+    const expMs = typeof user.exp === "number" ? user.exp * 1000 : 0;
+    // Aktif kullanımda süre yenilensin — 12 saatte bir düşmesin
+    if (expMs && expMs - Date.now() < 20 * 24 * 60 * 60 * 1000) {
+      response.setHeader("x-renew-token", jwt.sign({ email: user.email }, secret!, { expiresIn: SESSION_TTL }));
+    }
     next();
-  } catch {
-    return response.status(401).json({ success: false, message: "Oturum süresi doldu" });
+  } catch (err) {
+    const expired = err instanceof jwt.TokenExpiredError;
+    return response.status(401).json({
+      success: false,
+      message: expired ? "Oturum süresi doldu" : "Oturum geçersiz",
+    });
   }
 }
 
@@ -174,7 +185,7 @@ authRoutes.post("/auth/login", loginIpLimit, loginEmailLimit, async (request, re
   const email = String(request.body?.email || "").trim().toLowerCase();
   const password = String(request.body?.password || "");
   if (email !== adminEmail || !(await bcrypt.compare(password, adminHash))) return response.status(401).json({ success: false, message: "Kullanıcı adı veya şifre hatalı" });
-  return response.json({ success: true, token: jwt.sign({ email }, secret!, { expiresIn: "12h" }) });
+  return response.json({ success: true, token: jwt.sign({ email }, secret!, { expiresIn: SESSION_TTL }) });
 });
 authRoutes.get("/login/settings", async (_request, response) => response.json({ success: true, data: await readLoginSettings() }));
 authRoutes.get("/admin/login-settings", requireAuth, async (_request, response) => response.json({ success: true, data: await readLoginSettings() }));
@@ -220,5 +231,5 @@ authRoutes.post("/auth/verify-otp", otpVerifyIpLimit, async (request, response) 
   if (challenge.attempts > 5) { challenges.delete(email); return response.status(429).json({ success: false, message: "Çok fazla deneme" }); }
   if (!timingSafeEqual(challenge.hash, codeHash(code))) return response.status(401).json({ success: false, message: "Kod hatalı" });
   challenges.delete(email);
-  return response.json({ success: true, token: jwt.sign({ email }, secret!, { expiresIn: "12h" }) });
+    return response.json({ success: true, token: jwt.sign({ email }, secret!, { expiresIn: SESSION_TTL }) });
 });

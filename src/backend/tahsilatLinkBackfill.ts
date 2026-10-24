@@ -4,7 +4,7 @@
  * - BIN.bankCode / Sanal POS.bankCode ← Bankalar.code
  * - Vergi Daireleri city/district ← Lokasyonlar (il / ilçe adı)
  */
-import { getSchema } from "./categories.js";
+import { getCategoryColumns } from "./categories.js";
 import { invalidateBinCache } from "./binsBootstrap.js";
 import { columnName, identifier, pool } from "./database.js";
 import { ensureTahsilatResource, type TahsilatResource } from "./tahsilatCatalog.js";
@@ -49,7 +49,7 @@ function matchKey(value: string) {
 
 async function tableMeta(resource: TahsilatResource) {
   const category = await ensureTahsilatResource(resource);
-  const schema = await getSchema(category.id);
+  const schema = await getCategoryColumns(category.id);
   const tableName =
     (schema.category as { tableName?: string }).tableName || category.table_name;
   if (!tableName) return null;

@@ -106,16 +106,6 @@ export async function adminListTahsilat(
   if (!isTahsilatResource(resource)) {
     throw new InputError("Bilinmeyen Tahsilat kaynağı", 404);
   }
-  // Bağ doldurma listeyi bekletmesin — arkada, en fazla dakikada bir
-  if (
-    resource === "banks" ||
-    resource === "bins" ||
-    resource === "virtual-pos" ||
-    resource === "tax-offices"
-  ) {
-    const { maybeBackfillTahsilatLinks } = await import("./tahsilatLinkBackfill.js");
-    void maybeBackfillTahsilatLinks();
-  }
   const category = await ensureTahsilatResource(resource);
   const limit = page?.limit;
   const offset = page?.offset ?? 0;
@@ -143,6 +133,7 @@ export async function adminListTahsilat(
       })),
       rows,
       total: schema.total,
+      active: schema.active,
     };
   }
   const schema = await getSchema(category.id);

@@ -6,8 +6,17 @@ export async function request<T>(
   const headers = new Headers(options.headers);
   headers.set("Content-Type", "application/json");
   if (token) headers.set("Authorization", `Bearer ${token}`);
-  const res = await fetch(path, { ...options, headers }),
-    json = await res.json();
+  const res = await fetch(path, { ...options, headers });
+  const renewed = res.headers.get("x-renew-token");
+  if (renewed) {
+    localStorage.setItem("gtk_token", renewed);
+    window.dispatchEvent(new CustomEvent("gtk-token", { detail: renewed }));
+  }
+  const json = await res.json().catch(() => ({}));
+  if (res.status === 401) {
+    localStorage.removeItem("gtk_token");
+    window.dispatchEvent(new CustomEvent("gtk-token", { detail: null }));
+  }
   if (!res.ok) throw new Error(json.message || "İstek başarısız");
   return json.data ?? json;
 }

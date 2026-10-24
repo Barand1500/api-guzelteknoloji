@@ -56,6 +56,21 @@ export default function App() {
   const [tahsilatPage, setTahsilatPage] = useState<TahsilatPageId>(readTahsilatPage);
 
   useEffect(() => {
+    const onToken = (event: Event) => {
+      const next = (event as CustomEvent<string | null>).detail;
+      if (next) {
+        localStorage.setItem("gtk_token", next);
+        setToken(next);
+      } else {
+        localStorage.removeItem("gtk_token");
+        setToken(null);
+      }
+    };
+    window.addEventListener("gtk-token", onToken);
+    return () => window.removeEventListener("gtk-token", onToken);
+  }, []);
+
+  useEffect(() => {
     if (view !== "guide" || !token) return;
     let cancelled = false;
     request<Category[]>("/admin/categories", token)

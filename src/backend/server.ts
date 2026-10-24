@@ -19,7 +19,7 @@ const port = Number(process.env.PORT || 4010);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.resolve(here, "../../public");
 
-app.use(cors({ origin: true }));
+app.use(cors({ origin: true, exposedHeaders: ["x-renew-token"] }));
 app.use(express.json({ limit: "12mb" }));
 app.use(express.urlencoded({ extended: false, limit: "256kb" }));
 app.use(express.static(publicDir));

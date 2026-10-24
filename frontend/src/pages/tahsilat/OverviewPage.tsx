@@ -38,13 +38,13 @@ export default function OverviewPage({ token }: Props) {
     let cancelled = false;
     setLoading(true);
     Promise.all([
-      fetchTahsilatResource(token, "companies"),
-      fetchTahsilatResource(token, "banks"),
-      fetchTahsilatResource(token, "bins"),
-      fetchTahsilatResource(token, "card-types"),
-      fetchTahsilatResource(token, "card-brands"),
-      fetchTahsilatResource(token, "provinces"),
-      fetchTahsilatResource(token, "districts"),
+      fetchTahsilatResource(token, "companies", { limit: 500, offset: 0 }),
+      fetchTahsilatResource(token, "banks", { limit: 1, offset: 0 }),
+      fetchTahsilatResource(token, "bins", { limit: 1, offset: 0 }),
+      fetchTahsilatResource(token, "card-types", { limit: 1, offset: 0 }),
+      fetchTahsilatResource(token, "card-brands", { limit: 1, offset: 0 }),
+      fetchTahsilatResource(token, "provinces", { limit: 1, offset: 0 }),
+      fetchTahsilatResource(token, "districts", { limit: 1, offset: 0 }),
     ])
       .then(([companies, banks, bins, cardTypes, cardBrands, provinces, districts]) => {
         if (cancelled) return;
@@ -100,26 +100,26 @@ export default function OverviewPage({ token }: Props) {
             title: "BANKALAR & BIN",
             tone: "amber",
             icon: Warehouse,
-            left: { label: "Bankalar", value: formatTr((banks.rows || []).length) },
-            right: { label: "BIN Listesi", value: formatTr((bins.rows || []).length) },
+            left: { label: "Bankalar", value: formatTr(banks.total ?? (banks.rows || []).length) },
+            right: { label: "BIN Listesi", value: formatTr(bins.total ?? (bins.rows || []).length) },
           },
           {
             key: "cards",
             title: "KART TANIMLARI",
             tone: "teal",
             icon: CreditCard,
-            left: { label: "Tipler", value: formatTr((cardTypes.rows || []).length) },
-            right: { label: "Markalar", value: formatTr((cardBrands.rows || []).length) },
+            left: { label: "Tipler", value: formatTr(cardTypes.total ?? (cardTypes.rows || []).length) },
+            right: { label: "Markalar", value: formatTr(cardBrands.total ?? (cardBrands.rows || []).length) },
           },
           {
             key: "prov",
             title: "İLLER",
             tone: "pink",
             icon: IdCard,
-            left: { label: "Toplam", value: formatTr((provinces.rows || []).length) },
+            left: { label: "Toplam", value: formatTr(provinces.total ?? (provinces.rows || []).length) },
             right: {
               label: "Aktif",
-              value: formatTr((provinces.rows || []).filter((p) => p.active !== false).length),
+              value: formatTr(provinces.active ?? (provinces.rows || []).filter((p) => p.active !== false).length),
             },
           },
           {
@@ -127,10 +127,10 @@ export default function OverviewPage({ token }: Props) {
             title: "İLÇELER",
             tone: "indigo",
             icon: MapPinned,
-            left: { label: "Toplam", value: formatTr((districts.rows || []).length) },
+            left: { label: "Toplam", value: formatTr(districts.total ?? (districts.rows || []).length) },
             right: {
               label: "Aktif",
-              value: formatTr((districts.rows || []).filter((d) => d.active !== false).length),
+              value: formatTr(districts.active ?? (districts.rows || []).filter((d) => d.active !== false).length),
             },
           },
         ]);

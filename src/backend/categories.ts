@@ -311,6 +311,13 @@ function mapPhysicalRow(row: any, fields: ColumnRow[]) {
   };
 }
 
+/** Sütun şeması — satırları yüklemez (backfill SELECT * ile belleği şişirmesin) */
+export async function getCategoryColumns(categoryId: number) {
+  const category = await categoryById(categoryId);
+  const fields = await columnRows(categoryId);
+  return { category: visibleCategory(category), columns: fields.map(visibleColumn) };
+}
+
 /** İlk sayfa hızlı gelsin diye LIMIT/OFFSET — tüm tabloyu çekmez */
 export async function getSchemaPage(categoryId: number, limit: number, offset: number) {
   const category = await categoryById(categoryId);
@@ -318,8 +325,11 @@ export async function getSchemaPage(categoryId: number, limit: number, offset: n
   const table = identifier(category.table_name!);
   const safeLimit = Math.min(500, Math.max(1, Math.trunc(limit)));
   const safeOffset = Math.max(0, Math.trunc(offset));
-  const [countRows] = await pool.query<any[]>(`SELECT COUNT(*) AS n FROM ${table}`);
+  const [countRows] = await pool.query<any[]>(
+    `SELECT COUNT(*) AS n, COALESCE(SUM(active=1),0) AS activeN FROM ${table}`,
+  );
   const total = Number(countRows[0]?.n ?? 0);
+  const active = Number(countRows[0]?.activeN ?? 0);
   const [rows] = await pool.query<any[]>(
     `SELECT * FROM ${table} ORDER BY id LIMIT ${safeLimit} OFFSET ${safeOffset}`,
   );
@@ -328,6 +338,7 @@ export async function getSchemaPage(categoryId: number, limit: number, offset: n
     columns: fields.map(visibleColumn),
     rows: rows.map(row => mapPhysicalRow(row, fields)),
     total,
+    active,
   };
 }
 

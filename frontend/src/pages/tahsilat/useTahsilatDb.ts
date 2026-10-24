@@ -11,6 +11,31 @@ import {
 } from "./tahsilatApi";
 
 /** Tahsilat sayfaları: MySQL — tekil ekle/güncelle/sil (kalıcı) */
+const listCacheKey = (resource: string) => `gtk_tahsilat_cache:${resource}`;
+
+function readListCache(resource: string): { rows: TahsilatAdminRow[]; total: number } | null {
+  try {
+    const raw = sessionStorage.getItem(listCacheKey(resource));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { rows?: TahsilatAdminRow[]; total?: number };
+    if (!Array.isArray(parsed.rows) || !parsed.rows.length) return null;
+    return { rows: parsed.rows, total: Number(parsed.total) || parsed.rows.length };
+  } catch {
+    return null;
+  }
+}
+
+function writeListCache(resource: string, rows: TahsilatAdminRow[], total: number) {
+  try {
+    sessionStorage.setItem(
+      listCacheKey(resource),
+      JSON.stringify({ rows: rows.slice(0, 150), total }),
+    );
+  } catch {
+    /* kota dolu */
+  }
+}
+
 function mergeRows(prev: TahsilatAdminRow[], chunk: TahsilatAdminRow[]) {
   if (!chunk.length) return prev;
   const seen = new Set(prev.map((r) => r.id));
@@ -19,9 +44,10 @@ function mergeRows(prev: TahsilatAdminRow[], chunk: TahsilatAdminRow[]) {
 }
 
 export function useTahsilatDb(token: string, resource: TahsilatResource) {
-  const [rows, setRows] = useState<TahsilatAdminRow[]>([]);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const cached = readListCache(resource);
+  const [rows, setRows] = useState<TahsilatAdminRow[]>(cached?.rows ?? []);
+  const [total, setTotal] = useState(cached?.total ?? 0);
+  const [loading, setLoading] = useState(!cached);
   const [loadingMore, setLoadingMore] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -29,7 +55,8 @@ export function useTahsilatDb(token: string, resource: TahsilatResource) {
 
   const reload = useCallback(async () => {
     const ticket = ++ticketRef.current;
-    setLoading(true);
+    const hadCache = Boolean(readListCache(resource)?.rows.length);
+    if (!hadCache) setLoading(true);
     setLoadingMore(false);
     setError("");
     try {
@@ -40,24 +67,30 @@ export function useTahsilatDb(token: string, resource: TahsilatResource) {
       const all = first.total ?? firstRows.length;
       setRows(firstRows);
       setTotal(all);
+      writeListCache(resource, firstRows, all);
       setLoading(false);
       if (firstRows.length >= all) return;
       setLoadingMore(true);
       let offset = firstRows.length;
+      let acc = firstRows;
       while (offset < all && ticket === ticketRef.current) {
         const more = await fetchTahsilatResource(token, resource, { limit: 250, offset });
         if (ticket !== ticketRef.current) return;
         const chunk = more.rows || [];
         if (!chunk.length) break;
-        setRows((prev) => mergeRows(prev, chunk));
+        acc = mergeRows(acc, chunk);
+        setRows(acc);
         if (typeof more.total === "number") setTotal(more.total);
         offset += chunk.length;
       }
+      if (ticket === ticketRef.current) writeListCache(resource, acc, all);
     } catch (err) {
       if (ticket !== ticketRef.current) return;
       setError(err instanceof Error ? err.message : "Yükleme başarısız");
-      setRows([]);
-      setTotal(0);
+      if (!hadCache) {
+        setRows([]);
+        setTotal(0);
+      }
     } finally {
       if (ticket === ticketRef.current) {
         setLoading(false);
