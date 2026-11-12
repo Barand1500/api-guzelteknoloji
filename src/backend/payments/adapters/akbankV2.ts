@@ -296,7 +296,11 @@ export const akbankV2Gateway: PaymentGateway = {
         success: ok,
         message: ok
           ? 'Başarılı'
-          : data.responseMessage || data.hostMessage || 'Akbank işlemi başarısız',
+          : [data.responseMessage, data.hostMessage]
+              .map((x) => (x || '').trim())
+              .filter((x, i, arr) => x && arr.indexOf(x) === i)
+              .join(' — ')
+              .slice(0, 300) || 'Akbank işlemi başarısız',
         responseCode: data.responseCode,
         authCode: data.transaction?.authCode || undefined,
         referenceCode:
