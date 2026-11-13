@@ -222,21 +222,34 @@ export async function resolveTenantPos(
      FROM bankalar WHERE (remove IS NULL OR remove=0)`,
   );
   const wanted = norm(requestedBankName);
+  // Aktif sanal POS'u olan bankalar: birden fazla aday kalırsa (örn. "Enpara.com QNB Finansbank" ile "QNB Bank") POS'u olan seçilir
+  const [activePosRows] = await connection.query<any[]>(
+    "SELECT DISTINCT banka_id FROM sanal_pos_tanimlari WHERE aktif=1 AND (remove IS NULL OR remove=0)",
+  );
+  const activePosIds = new Set(activePosRows.map((r) => Number(r.banka_id)));
+  const preferPos = (list: any[]) => {
+    const withPos = list.filter((row) => activePosIds.has(Number(row.id)));
+    return withPos.length ? withPos : list;
+  };
   const exact = bankRows.filter((row) => norm(row.adi) === wanted || norm(row.kisa_adi) === wanted);
-  let matches = exact.length ? exact : bankRows.filter((row) => {
-    const name = norm(row.adi);
-    const shortName = norm(row.kisa_adi);
-    // Boş ad / kısa ad her şeyi içerir sayılmasın ("".includes → true hatası)
-    return Boolean(wanted) && (
-      (name && (name.includes(wanted) || wanted.includes(name))) ||
-      (shortName && (shortName.includes(wanted) || wanted.includes(shortName)))
-    );
-  });
+  let matches: any[] = exact;
   if (!matches.length) {
-    // Doğrudan eşleşme yok: takma ad ile dene (ör. "YAPI VE KREDİ BANKASI A.Ş." ↔ "Yapı Kredi")
+    // Takma ad (ör. "FİNANSBANK A.Ş." ↔ "QNB Bank", "YAPI VE KREDİ BANKASI A.Ş." ↔ "Yapı Kredi") — içinde-geçme aramasından ÖNCE
     const wantedKey = bankAliasKey(requestedBankName);
     if (wantedKey) matches = bankRows.filter((row) => bankAliasKey(row.adi) === wantedKey || bankAliasKey(row.kisa_adi) === wantedKey);
   }
+  if (!matches.length) {
+    matches = bankRows.filter((row) => {
+      const name = norm(row.adi);
+      const shortName = norm(row.kisa_adi);
+      // Boş ad / kısa ad her şeyi içerir sayılmasın ("".includes → true hatası)
+      return Boolean(wanted) && (
+        (name && (name.includes(wanted) || wanted.includes(name))) ||
+        (shortName && (shortName.includes(wanted) || wanted.includes(shortName)))
+      );
+    });
+  }
+  matches = preferPos(matches);
   if (matches.length !== 1) throw new Error(matches.length ? "bank-match-ambiguous" : "bank-match-missing");
   let bank = matches[0];
   const posSql = (extra: string) => `SELECT id,pos_adi,altyapi_kodu,isyeri_no,terminal_safe_id,guvenlik_anahtari,terminal_sifresi${extra},guvenlik_tipi
