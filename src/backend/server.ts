@@ -8,6 +8,7 @@ import { adminRoutes } from "./adminRoutes.js";
 import { InputError } from "./categories.js";
 import { QuotaError } from "./keyQuota.js";
 import { initDatabase } from "./database.js";
+import { licenseGuard, licenseRoutes } from "./licenseRoutes.js";
 import { publicRoutes } from "./publicRoutes.js";
 import { searchRoutes } from "./search.js";
 import { tahsilatPublicRoutes } from "./tahsilatPublicRoutes.js";
@@ -24,6 +25,9 @@ app.use(express.json({ limit: "12mb" }));
 app.use(express.urlencoded({ extended: false, limit: "256kb" }));
 app.use(express.static(publicDir));
 app.use("/uploads", express.static(uploadDir, { immutable: true, maxAge: "1y" }));
+// Lisans: API yollarını korur (health, /api/public/license*, banka geri dönüşleri muaf)
+app.use(licenseGuard);
+app.use(licenseRoutes);
 app.use(authRoutes, adminRoutes, searchRoutes, tahsilatPublicRoutes, publicRoutes);
 app.get(/^(?!\/api|\/admin|\/auth|\/uploads).*/, (_request, response) => response.sendFile(path.join(publicDir, "index.html")));
 

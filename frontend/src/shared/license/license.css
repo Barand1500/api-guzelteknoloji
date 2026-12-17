@@ -1,0 +1,66 @@
+/* Lisans kilit ekranı ve Ayarlar › Lisans — açık/koyu (sistem teması) uyumlu */
+.license-screen {
+  --lic-bg: #f3f6fa; --lic-card: #fff; --lic-surface: #f6f8fb; --lic-line: #e1e7ef;
+  --lic-ink: #182033; --lic-muted: #6b7789; --lic-brand: #8c29e8; --lic-brand-ink: #fff;
+  min-height: 100vh; display: grid; place-items: center; padding: 40px 16px;
+  background: var(--lic-bg); color: var(--lic-ink); font-family: Inter, system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  .license-screen {
+    --lic-bg: #0f141b; --lic-card: #171e29; --lic-surface: #1c2430; --lic-line: #2a3444;
+    --lic-ink: #e8eef6; --lic-muted: #9aa6b5;
+  }
+}
+.license-loading { color: var(--lic-muted); font-size: 14px; }
+.license-card {
+  width: 100%; max-width: 440px; padding: 32px; text-align: center;
+  border: 1px solid var(--lic-line); border-radius: 18px; background: var(--lic-card);
+  box-shadow: 0 10px 30px #0f172a14;
+}
+.license-card h1 { margin: 0; font-size: 21px; letter-spacing: -.02em; }
+.license-message { margin: 9px 0 0; color: var(--lic-muted); font-size: 14px; line-height: 1.55; }
+.license-start { margin: 8px 0 0; color: #3b82f6; font-size: 14px; font-weight: 700; }
+.license-icon { width: 64px; height: 64px; margin: 0 auto 16px; display: grid; place-items: center; border-radius: 50%; }
+.license-icon.tone-amber { background: #f59e0b26; color: #f59e0b; box-shadow: inset 0 0 0 1px #f59e0b4d; }
+.license-icon.tone-orange { background: #f9731626; color: #f97316; box-shadow: inset 0 0 0 1px #f973164d; }
+.license-icon.tone-blue { background: #3b82f626; color: #3b82f6; box-shadow: inset 0 0 0 1px #3b82f64d; }
+.license-icon.tone-slate { background: #64748b26; color: #64748b; box-shadow: inset 0 0 0 1px #64748b4d; }
+.license-icon.tone-rose { background: #f43f5e26; color: #f43f5e; box-shadow: inset 0 0 0 1px #f43f5e4d; }
+.license-icon.tone-brand { background: #8c29e826; color: #8c29e8; box-shadow: inset 0 0 0 1px #8c29e84d; }
+.license-info { margin: 22px 0 0; border: 1px solid var(--lic-line); border-radius: 12px; background: var(--lic-surface); text-align: left; font-size: 13px; }
+.license-info > div { display: flex; justify-content: space-between; gap: 14px; padding: 10px 14px; }
+.license-info > div + div { border-top: 1px solid var(--lic-line); }
+.license-info dt { color: var(--lic-muted); }
+.license-info dd { margin: 0; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.license-alert { margin: 18px 0 0; padding: 9px 13px; border: 1px solid var(--lic-line); border-radius: 10px; background: var(--lic-surface); color: var(--lic-muted); font-size: 13px; text-align: left; }
+.license-alert.error { border-color: #f43f5e4d; background: #f43f5e14; color: #e11d48; }
+.license-form { display: grid; gap: 12px; margin-top: 22px; text-align: left; }
+.license-form label { display: grid; gap: 6px; color: var(--lic-muted); font-size: 12px; font-weight: 750; }
+.license-form input { height: 44px; padding: 0 12px; border: 1px solid var(--lic-line); border-radius: 10px; outline: 0; background: var(--lic-card); color: var(--lic-ink); font: inherit; font-size: 14px; }
+.license-form input:focus { border-color: #8cb7ee; box-shadow: 0 0 0 3px #2f80ed1f; }
+.license-primary { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--lic-brand); border-radius: 11px; background: var(--lic-brand); color: var(--lic-brand-ink); font: inherit; font-size: 14px; font-weight: 750; cursor: pointer; }
+.license-primary:hover:not(:disabled) { filter: brightness(.94); }
+.license-primary:disabled { opacity: .65; cursor: wait; }
+.license-link { border: 0; background: none; color: var(--lic-muted); font: inherit; font-size: 12px; font-weight: 650; cursor: pointer; text-align: center; }
+.license-link:hover { color: var(--lic-ink); text-decoration: underline; }
+
+/* Ayarlar › Lisans */
+.license-settings-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 19px; }
+.license-settings-head h3 { margin: 0 0 3px; font-size: 18px; letter-spacing: -.02em; }
+.license-settings-head p { margin: 0; color: #718096; font-size: 13px; }
+.license-badge { display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px; border: 1px solid; border-radius: 99px; font-size: 12px; font-weight: 800; }
+.license-badge i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.license-badge.on { border-color: #10b9814d; background: #10b98114; color: #059669; }
+.license-badge.off { border-color: #64748b4d; background: #64748b14; color: #64748b; }
+.license-badge.bad { border-color: #f43f5e4d; background: #f43f5e14; color: #e11d48; }
+.license-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0; }
+.license-grid > div { min-width: 0; padding: 12px 14px; border: 1px solid #e3eaf2; border-radius: 12px; background: #f8fafd; }
+.license-grid dt { color: #718096; font-size: 12px; font-weight: 700; }
+.license-grid dd { margin: 5px 0 0; overflow: hidden; color: #182033; font-size: 14px; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
+.license-key-field { margin-top: 21px; }
+@media (max-width: 900px) { .license-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 650px) { .license-grid { grid-template-columns: 1fr; } }
+.license-toast { position: fixed; left: 50%; bottom: 24px; z-index: 12000; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; max-width: min(440px, calc(100vw - 32px)); padding: 12px 16px; border: 1px solid; border-radius: 14px; box-shadow: 0 10px 30px #0f172a26; font-size: 13px; font-weight: 700; }
+.license-toast.ok { border-color: #0596694d; background: #d1fae5; color: #064e3b; }
+.license-toast.err { border-color: #e11d484d; background: #ffe4e6; color: #881337; }
+.license-toast button { border: 0; background: none; color: inherit; opacity: .7; font: inherit; font-size: 12px; cursor: pointer; }

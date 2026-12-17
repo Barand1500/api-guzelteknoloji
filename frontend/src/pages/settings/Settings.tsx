@@ -1,11 +1,12 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
-import { Check, ImagePlus, LockKeyhole, Mail, RotateCcw, Save, Send, Sparkles } from "lucide-react";
+import { Check, ImagePlus, KeyRound, LockKeyhole, Mail, RotateCcw, Save, Send, Sparkles } from "lucide-react";
 import { request } from "../../shared/api";
 import type { LoginSettings, SmtpSettings } from "../../shared/types";
 import { Logo } from "../../shared/ui";
+import LicenseSettings from "./LicenseSettings";
 import "./settings.css";
 
-type Tab = "login" | "smtp";
+type Tab = "login" | "smtp" | "license";
 type SmtpDraft = Omit<SmtpSettings, "passwordConfigured" | "encryptionKeyConfigured">;
 
 export default function Settings({ token }: { token: string }) {
@@ -125,6 +126,7 @@ export default function Settings({ token }: { token: string }) {
         <span className="settings-tabs-caption">BÖLÜMLER</span>
         <button className={tab === "login" ? "active" : ""} onClick={() => setTab("login")} aria-current={tab === "login" ? "page" : undefined}><LockKeyhole size={18} /><span>Giriş ve Güvenlik</span></button>
         <button className={tab === "smtp" ? "active" : ""} onClick={() => setTab("smtp")} aria-current={tab === "smtp" ? "page" : undefined}><Mail size={18} /><span>E-posta/SMTP Ayarları</span></button>
+        <button className={tab === "license" ? "active" : ""} onClick={() => setTab("license")} aria-current={tab === "license" ? "page" : undefined}><KeyRound size={18} /><span>Lisans</span></button>
       </nav>
       {tab === "login" ? <form className="settings-content" onSubmit={saveLogin}>
         {!draft ? <div className="settings-loading">{error || "Ayarlar yükleniyor..."}</div> : <>
@@ -157,7 +159,7 @@ export default function Settings({ token }: { token: string }) {
           <section className="settings-card"><div className="settings-card-heading"><div><h3>Giriş yöntemleri</h3><p>Yöneticinin kullanabileceği oturum açma seçenekleri.</p></div></div><div className="settings-method-row"><div><strong>E-posta koduyla hızlı giriş</strong><p>Tek kullanımlık doğrulama kodunu yönetici e-postasına gönderir.</p></div><button type="button" role="switch" aria-checked={draft.quickLoginEnabled} aria-label="E-posta koduyla hızlı girişi aç veya kapat" className={`settings-switch ${draft.quickLoginEnabled ? "on" : ""}`} onClick={() => { setDraft(current => current ? { ...current, quickLoginEnabled: !current.quickLoginEnabled } : current); setSaved(false); }}><span /></button></div><div className="settings-method-note"><Check size={16} /> Şifreyle giriş her zaman kullanılabilir.</div></section>
           <div className="settings-save"><div role="status">{error ? <span className="settings-error">{error}</span> : saved ? <span className="settings-success"><Check size={16} /> Ayarlar kaydedildi.</span> : <span>Değişiklikler kaydettikten sonra giriş ekranına uygulanır.</span>}</div><button className="settings-button settings-button-primary" disabled={saving}><Save size={16} /> {saving ? "Kaydediliyor..." : "Değişiklikleri kaydet"}</button></div>
         </>}
-      </form> : <form className="settings-content smtp-settings" onSubmit={event => { event.preventDefault(); void saveSmtp(); }}>
+      </form> : tab === "license" ? <LicenseSettings token={token} /> : <form className="settings-content smtp-settings" onSubmit={event => { event.preventDefault(); void saveSmtp(); }}>
         {!smtpDraft ? <div className="settings-loading">{smtpError || "SMTP ayarları yükleniyor..."}</div> : <>
           <section className="settings-card smtp-form-card">
             <div className="smtp-card-heading"><div><h2>Sunucu bağlantısı</h2></div><span className={`smtp-connection-state ${smtpPasswordConfigured ? "configured" : "needs-setup"}`}><i />{smtpPasswordConfigured ? "Şifre kayıtlı" : "Kurulum gerekli"}</span></div>
