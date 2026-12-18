@@ -23,6 +23,41 @@ function remainingLabel(info: LicenseAdminInfo): string {
   return `${d} gün (${date})`;
 }
 
+type Security = NonNullable<LicenseAdminInfo["features"]>["security"];
+
+function securityItems(sec: Security): string[] {
+  const items: string[] = [];
+  if (sec.ipRestriction) items.push(sec.allowedIps.length ? `IP kısıtlaması (${sec.allowedIps.length} izinli IP)` : "IP kısıtlaması (IP tanımlı değil)");
+  if (sec.onlineVerification) items.push(sec.verificationPeriodDays != null ? `Online doğrulama — çevrimdışı tolerans ${sec.verificationPeriodDays} gün` : "Online doğrulama");
+  if (sec.macCheck) items.push("MAC kontrolü");
+  if (sec.maxDevices != null) items.push(`En fazla ${sec.maxDevices} cihaz`);
+  return items.length ? items : ["Güvenlik şablonu tanımlı"];
+}
+
+/** Yalnızca lic'te tanımlı şablon özellikleri — yoksa hiçbir şey render etmez */
+function FeatureCards({ info }: { info: LicenseAdminInfo }) {
+  const f = info.features;
+  if (!f || (f.maxUsers == null && !f.demo.active && !f.security.enabled)) return null;
+  const used = info.usage?.activeStaffCount ?? null;
+  const full = f.maxUsers != null && used != null && used >= f.maxUsers;
+  const demoSub = [f.demo.days != null ? `${f.demo.days} günlük` : null, f.demo.remainingDays != null ? `${f.demo.remainingDays} gün kaldı` : null].filter(Boolean).join(" · ");
+  return <div className="license-feature-grid">
+    {f.maxUsers != null && <div>
+      <p className="label">Kullanıcı Limiti</p>
+      <p className={`value${full ? " full" : ""}`}>{used ?? "—"} / {f.maxUsers} aktif kullanıcı</p>
+    </div>}
+    {f.demo.active && <div className="demo">
+      <p className="label">Lisans Türü</p>
+      <p className="value">Demo</p>
+      <p className="sub">{demoSub || "Demo süresi"}</p>
+    </div>}
+    {f.security.enabled && <div>
+      <p className="label">Güvenlik Politikası</p>
+      <ul>{securityItems(f.security).map(t => <li key={t}>• {t}</li>)}</ul>
+    </div>}
+  </div>;
+}
+
 /** Ayarlar › Lisans — yalnızca lisans anahtarı güncellenir; alan adı sunucudan alınır */
 export default function LicenseSettings({ token }: { token: string }) {
   const [info, setInfo] = useState<LicenseAdminInfo | null>(null);
@@ -86,6 +121,7 @@ export default function LicenseSettings({ token }: { token: string }) {
           {badge}
         </div>
         <dl className="license-grid">{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd title={v}>{v}</dd></div>)}</dl>
+        <FeatureCards info={info} />
         <div className="smtp-form-grid license-key-field">
           <label className="smtp-password-field">Lisans Anahtarı
             <input autoComplete="off" spellCheck={false} maxLength={512} value={key} onChange={event => setKey(event.target.value)} placeholder={info.expectedKeyMasked ? `Kayıtlı: ${info.expectedKeyMasked}` : "Lisans anahtarınızı girin"} />

@@ -10,7 +10,24 @@ export type LicenseReason =
   | "NOT_CONFIGURED"
   | "SERVER_UNREACHABLE"
   | "SERVICE_DISABLED"
-  | "API_KEY_INVALID";
+  | "API_KEY_INVALID"
+  | "IP_NOT_ALLOWED";
+
+/** Şablon özellikleri — lic'te tanımlı değilse hepsi kapalı/sınırsız gelir */
+export type LicenseFeatures = {
+  maxUsers: number | null;
+  minUsers: number | null;
+  demo: { active: boolean; days: number | null; remainingDays: number | null };
+  security: {
+    enabled: boolean;
+    ipRestriction: boolean;
+    allowedIps: string[];
+    onlineVerification: boolean;
+    verificationPeriodDays: number | null;
+    macCheck: boolean;
+    maxDevices: number | null;
+  };
+};
 
 export type LicenseStatus = {
   enabled: boolean;
@@ -26,6 +43,8 @@ export type LicenseStatus = {
   unlimited: boolean;
   checkedAt: string;
   graceMode: boolean;
+  /** Eski sunucu sürümlerinde olmayabilir */
+  features?: LicenseFeatures;
 };
 
 export type LicenseAdminInfo = LicenseStatus & {
@@ -33,6 +52,7 @@ export type LicenseAdminInfo = LicenseStatus & {
   keySource: "db" | "env" | "none";
   expectedKeyMasked: string | null;
   lastValidAt: string | null;
+  usage?: { activeStaffCount: number | null };
 };
 
 export function isLicenseStatus(v: unknown): v is LicenseStatus {

@@ -9,6 +9,7 @@ import {
   RefreshCw,
   ShieldAlert,
   WifiOff,
+  X,
   type LucideIcon,
 } from "lucide-react";
 import { LICENSE_INVALID_EVENT } from "../api";
@@ -63,9 +64,32 @@ export function LicenseGate({ children }: { children: ReactNode }) {
     setState("open");
   }, []);
 
-  if (state === "open") return <>{children}</>;
+  if (state === "open") {
+    const demo = status?.valid ? status.features?.demo : undefined;
+    if (!demo?.active) return <>{children}</>;
+    return <><DemoBanner remainingDays={demo.remainingDays} />{children}</>;
+  }
   if (state === "loading") return <div className="license-screen"><span className="license-loading">Yükleniyor…</span></div>;
   return <LockScreen status={status} onUnlocked={unlock} onStatus={setStatus} />;
+}
+
+const DEMO_BANNER_KEY = "license-demo-banner-closed";
+
+/** Yalnızca demo lisansta: üstte ince, kapatılabilir bant (oturum boyunca kapalı kalır) */
+function DemoBanner({ remainingDays }: { remainingDays: number | null }) {
+  const [closed, setClosed] = useState(() => {
+    try { return sessionStorage.getItem(DEMO_BANNER_KEY) === "1"; } catch { return false; }
+  });
+  if (closed) return null;
+  const text = remainingDays == null ? "Demo Lisans" : remainingDays <= 0 ? "Demo Lisans — bugün sona eriyor" : `Demo Lisans — ${remainingDays} gün kaldı`;
+  function close() {
+    try { sessionStorage.setItem(DEMO_BANNER_KEY, "1"); } catch { /* yok say */ }
+    setClosed(true);
+  }
+  return <div className="license-demo-banner" role="status">
+    <span>{text}</span>
+    <button type="button" onClick={close} aria-label="Bandı kapat"><X size={14} /></button>
+  </div>;
 }
 
 type Variant = "info" | "check" | "key";
@@ -77,6 +101,7 @@ const VIEWS: Record<Exclude<LicenseReason, "OK">, ReasonView> = {
   NOT_STARTED: { title: "Lisans Henüz Başlamadı", icon: CalendarClock, tone: "blue", variant: "info" },
   SERVER_UNREACHABLE: { title: "Lisans Sunucusuna Ulaşılamıyor", icon: WifiOff, tone: "slate", variant: "check" },
   SERVICE_DISABLED: { title: "Lisans Hizmeti Kapalı", icon: ShieldAlert, tone: "slate", variant: "check" },
+  IP_NOT_ALLOWED: { title: "IP Erişim Kısıtlaması", icon: ShieldAlert, tone: "rose", variant: "check" },
   API_KEY_INVALID: { title: "Lisans Bağlantısı Geçersiz", icon: ShieldAlert, tone: "rose", variant: "check" },
   EXPIRED: { title: "Lisans Süresi Doldu", icon: CalendarX, tone: "rose", variant: "key" },
   CANCELLED: { title: "Lisans İptal Edildi", icon: CircleX, tone: "rose", variant: "key" },

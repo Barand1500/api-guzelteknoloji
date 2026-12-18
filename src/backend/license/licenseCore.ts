@@ -21,7 +21,45 @@ export type LicenseReason =
   | 'NOT_CONFIGURED'
   | 'SERVER_UNREACHABLE'
   | 'SERVICE_DISABLED'
-  | 'API_KEY_INVALID';
+  | 'API_KEY_INVALID'
+  | 'IP_NOT_ALLOWED';
+
+/**
+ * Şablon bazlı opsiyonel özellikler. lic tarafında şablonda/lisansta tanımlı değilse
+ * hepsi "kapalı/sınırsız" döner ve hiçbir akışı etkilemez.
+ */
+export type LicenseFeatures = {
+  /** null = sınırsız */
+  maxUsers: number | null;
+  minUsers: number | null;
+  demo: { active: boolean; days: number | null; remainingDays: number | null };
+  security: {
+    enabled: boolean;
+    ipRestriction: boolean;
+    allowedIps: string[];
+    onlineVerification: boolean;
+    verificationPeriodDays: number | null;
+    macCheck: boolean;
+    maxDevices: number | null;
+  };
+};
+
+export function emptyFeatures(): LicenseFeatures {
+  return {
+    maxUsers: null,
+    minUsers: null,
+    demo: { active: false, days: null, remainingDays: null },
+    security: {
+      enabled: false,
+      ipRestriction: false,
+      allowedIps: [],
+      onlineVerification: false,
+      verificationPeriodDays: null,
+      macCheck: false,
+      maxDevices: null,
+    },
+  };
+}
 
 export type LicenseStatus = {
   enabled: boolean;
@@ -41,6 +79,8 @@ export type LicenseStatus = {
   checkedAt: string;
   /** Lisans sunucusuna ulaşılamadı; son geçerli durumla tolerans süresinde çalışılıyor */
   graceMode: boolean;
+  /** Şablon özellikleri (kullanıcı sayısı, demo, güvenlik) */
+  features: LicenseFeatures;
 };
 
 export type LicenseMode = 'A' | 'B' | 'none';
@@ -75,6 +115,7 @@ export const DEFAULT_LICENSE_API_URL = 'https://lic.guzelteknoloji.com/api/erisi
 export const LICENSE_TIME_ZONE = 'Europe/Istanbul';
 
 const TOKEN_CACHE_MS = 20 * 60 * 60 * 1000;
+const TEMPLATE_CACHE_MS = 5 * 60 * 1000;
 const PERSIST_INTERVAL_MS = 15 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 10_000;
 
@@ -91,6 +132,7 @@ export const LICENSE_MESSAGES: Record<LicenseReason, string> = {
   SERVER_UNREACHABLE: 'Lisans sunucusuna şu anda ulaşılamıyor.',
   SERVICE_DISABLED: 'Lisans doğrulama hizmeti bu kurulum için kapalı.',
   API_KEY_INVALID: 'Lisans sunucusu erişim bilgileri geçersiz.',
+  IP_NOT_ALLOWED: 'Bu IP adresinden erişime izin verilmiyor.',
 };
 
 /* ------------------------------------------------------------------ */
@@ -355,6 +397,200 @@ export function pickRecord(
 }
 
 /* ------------------------------------------------------------------ */
+/* Şablon özellikleri                                                  */
+/* ------------------------------------------------------------------ */
+
+/** "Kullanıcı Sayısı" / "kullanici-sayisi" → kullanici_sayisi */
+export function featureCode(raw: string): string {
+  return raw
+    .trim()
+    .toLocaleLowerCase('tr-TR')
+    .replace(/ı/g, 'i').replace(/ş/g, 's').replace(/ğ/g, 'g')
+    .replace(/ü/g, 'u').replace(/ö/g, 'o').replace(/ç/g, 'c')
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+}
+
+function parseMaybeJson(v: unknown): unknown {
+  if (typeof v !== 'string') return v;
+  const t = v.trim();
+  if (!t || (t[0] !== '{' && t[0] !== '[')) return v;
+  try {
+    return JSON.parse(t);
+  } catch {
+    return v;
+  }
+}
+
+function toNum(v: unknown): number | null {
+  if (v === null || v === undefined || v === '') return null;
+  const n = typeof v === 'number' ? v : Number(String(v).trim().replace(',', '.'));
+  return Number.isFinite(n) ? n : null;
+}
+
+const FEATURE_CODE_FIELDS = [
+  'kod', 'anahtar', 'key', 'code', 'slug', 'tip', 'ozellik_kodu', 'ozellik_anahtari',
+  'ozellik.kod', 'ozellik.anahtar', 'ad', 'adi', 'name',
+];
+
+/**
+ * Şablon özellik listesini { kod → deger } haritasına çevirir.
+ * Dizi ([{ kod, deger }]) veya nesne ({ kullanici_sayisi: { ... } }) biçimini kabul eder.
+ */
+export function normalizeFeatureList(raw: unknown): Map<string, Rec> {
+  const out = new Map<string, Rec>();
+  const list = parseMaybeJson(raw);
+  const add = (code: string, item: unknown) => {
+    const key = featureCode(code);
+    if (!key) return;
+    let deger: unknown = item;
+    if (isRec(item)) {
+      if (item.aktif === false || item.aktif === 0 || item.aktif === '0') return;
+      if ('deger' in item) deger = item.deger;
+      else if ('value' in item) deger = item.value;
+      else if ('ayarlar' in item) deger = item.ayarlar;
+    }
+    deger = parseMaybeJson(deger);
+    out.set(key, isRec(deger) ? deger : {});
+  };
+  if (Array.isArray(list)) {
+    for (const item of list) {
+      if (typeof item === 'string') add(item, {});
+      else if (isRec(item)) {
+        const code = pickStr(item, FEATURE_CODE_FIELDS);
+        if (code) add(code, item);
+      }
+    }
+  } else if (isRec(list)) {
+    for (const [k, v] of Object.entries(list)) {
+      if (v === false || v === null) continue;
+      add(k, v);
+    }
+  }
+  return out;
+}
+
+function daysBetween(fromDay: string, toDay: string): number | null {
+  const a = /^(\d{4})-(\d{2})-(\d{2})$/.exec(fromDay);
+  const b = /^(\d{4})-(\d{2})-(\d{2})$/.exec(toDay);
+  if (!a || !b) return null;
+  const ua = Date.UTC(Number(a[1]), Number(a[2]) - 1, Number(a[3]));
+  const ub = Date.UTC(Number(b[1]), Number(b[2]) - 1, Number(b[3]));
+  return Math.round((ub - ua) / 86_400_000);
+}
+
+function parseIpList(raw: unknown): string[] {
+  const list = Array.isArray(raw) ? raw : String(raw ?? '').split(/[\s,;]+/);
+  return [...new Set(list.map((ip) => normalizeIp(String(ip ?? ''))).filter(Boolean))];
+}
+
+export function normalizeIp(raw: string): string {
+  return String(raw || '').trim().toLowerCase().replace(/^::ffff:/, '');
+}
+
+/** Lisans kaydı + şablon özelliklerinden `features` hesaplar */
+export function computeFeatures(rec: Rec | null, featureMap: Map<string, Rec>, today: string): LicenseFeatures {
+  const f = emptyFeatures();
+  if (!rec) return f;
+
+  // a) Kullanıcı sayısı — yalnızca şablonda ekliyse (lic varsayılan kullanici_sayisi: 1 döndürür)
+  const users = featureMap.get('kullanici_sayisi');
+  if (users) {
+    const tmaxRaw = toNum(users.max);
+    const tmax = tmaxRaw != null && tmaxRaw > 0 ? Math.floor(tmaxRaw) : null;
+    const lic = toNum(pickRaw(rec, ['kullanici_sayisi', 'kullaniciSayisi'])) ?? 0;
+    const ek = toNum(pickRaw(rec, ['ek_kullanici', 'ekKullanici', 'ek_kullanici_sayisi'])) ?? 0;
+    if (lic > 1 || ek > 0) {
+      const total = Math.floor(Math.max(0, lic) + Math.max(0, ek));
+      f.maxUsers = tmax != null ? Math.min(total, tmax) : total;
+    } else {
+      f.maxUsers = tmax;
+    }
+    const tmin = toNum(users.min);
+    f.minUsers = tmin != null && tmin >= 0 ? Math.floor(tmin) : null;
+  }
+
+  // b) Demo süresi
+  const demo = featureMap.get('demo_suresi');
+  const unlimited = truthy(pickRaw(rec, F.unlimited));
+  const typeText = ['lisans_tipi', 'lisans_tipi_adi', 'lisansTipi', 'lisansTipiAdi', 'lisans_tipi.ad', 'lisans_tipi.adi']
+    .map((p) => pathValue(rec, p))
+    .filter((v) => typeof v === 'string')
+    .join(' ')
+    .toLocaleLowerCase('tr-TR');
+  if ((demo && !unlimited) || typeText.includes('demo')) {
+    const end = toIstanbulDay(pickRaw(rec, F.end));
+    const left = end ? daysBetween(today, end) : null;
+    f.demo = {
+      active: true,
+      days: toNum(demo?.gun) ?? toNum(pickRaw(rec, ['kullanim_gunu', 'kullanimGunu'])) ?? null,
+      remainingDays: left == null ? null : Math.max(0, left),
+    };
+  }
+
+  // c) Güvenlik
+  const sec = featureMap.get('guvenlik');
+  if (sec) {
+    const period = toNum(sec.dogrulama_periyot_gun);
+    const maxDevices = toNum(sec.max_cihaz);
+    f.security = {
+      enabled: true,
+      ipRestriction: truthy(sec.ip_kisitlama),
+      allowedIps: parseIpList(pickRaw(rec, ['ip_adresi', 'ipAdresi', 'ip_adresleri', 'izinli_ipler'])),
+      onlineVerification: truthy(sec.online_dogrulama),
+      verificationPeriodDays: period != null && period >= 0 ? period : null,
+      macCheck: truthy(sec.mac_kontrolu),
+      maxDevices: maxDevices != null && maxDevices > 0 ? Math.floor(maxDevices) : null,
+    };
+  }
+  return f;
+}
+
+/** Eski kayıtlarda features olmayabilir — eksikleri varsayılanla doldurur */
+function sanitizeFeatures(raw: unknown): LicenseFeatures {
+  const base = emptyFeatures();
+  if (!isRec(raw)) return base;
+  const demo = isRec(raw.demo) ? raw.demo : {};
+  const sec = isRec(raw.security) ? raw.security : {};
+  return {
+    maxUsers: toNum(raw.maxUsers),
+    minUsers: toNum(raw.minUsers),
+    demo: {
+      active: demo.active === true,
+      days: toNum(demo.days),
+      remainingDays: toNum(demo.remainingDays),
+    },
+    security: {
+      enabled: sec.enabled === true,
+      ipRestriction: sec.ipRestriction === true,
+      allowedIps: Array.isArray(sec.allowedIps) ? sec.allowedIps.map((ip) => normalizeIp(String(ip))).filter(Boolean) : [],
+      onlineVerification: sec.onlineVerification === true,
+      verificationPeriodDays: toNum(sec.verificationPeriodDays),
+      macCheck: sec.macCheck === true,
+      maxDevices: toNum(sec.maxDevices),
+    },
+  };
+}
+
+const LOOPBACK = new Set(['127.0.0.1', '::1', 'localhost']);
+
+/** IP kısıtlaması: geçerli durum + izinli liste dolu + IP listede değilse IP_NOT_ALLOWED */
+export function applyIpRestriction(status: LicenseStatus, rawIp: string | null | undefined): LicenseStatus {
+  if (!status.enabled || !status.valid) return status;
+  const sec = status.features?.security;
+  if (!sec?.enabled || !sec.ipRestriction || !sec.allowedIps.length) return status;
+  const ip = normalizeIp(rawIp ?? '');
+  if (!ip || LOOPBACK.has(ip) || sec.allowedIps.includes(ip)) return status;
+  return { ...status, valid: false, reason: 'IP_NOT_ALLOWED', message: LICENSE_MESSAGES.IP_NOT_ALLOWED, graceMode: false };
+}
+
+/** Herkese açık yanıtlar için: izinli IP listesi dışarı verilmez */
+export function publicLicenseStatus(status: LicenseStatus): LicenseStatus {
+  const features = status.features ?? emptyFeatures();
+  return { ...status, features: { ...features, security: { ...features.security, allowedIps: [] } } };
+}
+
+/* ------------------------------------------------------------------ */
 /* HTTP                                                                 */
 /* ------------------------------------------------------------------ */
 
@@ -420,6 +656,7 @@ export class LicenseManager {
   private inflight: Promise<LicenseStatus> | null = null;
 
   private token: { value: string; expiresAtMs: number } | null = null;
+  private templates: { list: unknown[]; atMs: number } | null = null;
 
   constructor(opts: LicenseManagerOptions) {
     this.configSource = opts.config;
@@ -465,11 +702,19 @@ export class LicenseManager {
     return run;
   }
 
+  /** İstemci IP'sine göre durum (IP kısıtlaması uygulanmış) */
+  async statusFor(ip: string | null | undefined, force = false): Promise<LicenseStatus> {
+    return applyIpRestriction(await this.getStatus(force), ip);
+  }
+
   /** Kilit ekranından aktivasyon — yalnızca lisans geçersizken */
-  async activate(rawKey: unknown): Promise<LicenseActionResult> {
+  async activate(rawKey: unknown, ip?: string | null): Promise<LicenseActionResult> {
     const cfg = this.config;
     if (cfg.enabled) {
-      const current = await this.getStatus();
+      const current = await this.statusFor(ip);
+      if (current.reason === 'IP_NOT_ALLOWED') {
+        return { ok: false, httpStatus: 403, code: 'IP_NOT_ALLOWED', message: current.message, status: current };
+      }
       if (current.valid) {
         return {
           ok: false, httpStatus: 409, code: 'LICENSE_ALREADY_ACTIVE',
@@ -477,12 +722,12 @@ export class LicenseManager {
         };
       }
     }
-    return this.verifyAndStore(rawKey);
+    return this.verifyAndStore(rawKey, ip);
   }
 
   /** Yönetici ekranından anahtar güncelleme — önce doğrular, geçersizse kaydetmez */
-  async updateKey(rawKey: unknown): Promise<LicenseActionResult> {
-    return this.verifyAndStore(rawKey);
+  async updateKey(rawKey: unknown, ip?: string | null): Promise<LicenseActionResult> {
+    return this.verifyAndStore(rawKey, ip);
   }
 
   /** Yönetici görünümü için ek bilgi (anahtar maskeli) */
@@ -505,7 +750,7 @@ export class LicenseManager {
 
   /* ---------------- iç işler ---------------- */
 
-  private async verifyAndStore(rawKey: unknown): Promise<LicenseActionResult> {
+  private async verifyAndStore(rawKey: unknown, ip?: string | null): Promise<LicenseActionResult> {
     const cfg = this.config;
     const key = typeof rawKey === 'string' ? rawKey.trim() : '';
     if (!key || key.length > 512) {
@@ -530,6 +775,13 @@ export class LicenseManager {
     }
     if (!status.valid) {
       return { ok: false, httpStatus: 400, code: status.reason, message: status.message, status };
+    }
+    // Yeni anahtar bu IP'ye izin vermiyorsa kaydetme (kaydedilse kendini kilitlerdi)
+    if (cfg.enabled && ip !== undefined) {
+      const forIp = applyIpRestriction(status, ip);
+      if (!forIp.valid) {
+        return { ok: false, httpStatus: 403, code: forIp.reason, message: forIp.message, status: forIp };
+      }
     }
     const now = this.now();
     this.state = {
@@ -622,9 +874,15 @@ export class LicenseManager {
     const last = this.state.lastValidStatus;
     const lastAt = this.state.lastValidAtMs ?? 0;
     const now = this.now();
-    if (key && last && lastAt && now - lastAt <= cfg.graceMs) {
+    if (key && last && lastAt && now - lastAt <= effectiveGraceMs(cfg, last)) {
+      const features = sanitizeFeatures(last.features);
+      if (features.demo.active && last.expiresAt) {
+        const left = daysBetween(istanbulDay(now), last.expiresAt);
+        features.demo.remainingDays = left == null ? null : Math.max(0, left);
+      }
       return {
         ...last,
+        features,
         enabled: true,
         valid: true,
         reason: 'OK',
@@ -691,7 +949,42 @@ export class LicenseManager {
       domain: cfg.domain, productId: cfg.productId, packageId: cfg.packageId, expectedKey: key,
     });
     if (!rec) return this.makeStatus(cfg, 'NO_ACTIVE_LICENSE', null);
-    return this.makeStatus(cfg, evaluateRecord(rec, key, istanbulDay(this.now())), rec);
+    const featureMap = await this.templateFeaturesModeA(cfg, token, rec);
+    return this.makeStatus(cfg, evaluateRecord(rec, key, istanbulDay(this.now())), rec, {}, featureMap);
+  }
+
+  /**
+   * Mod A: lisansın sablon_id'si varsa GET /api/sablonlar (5 dk önbellek) → şablonun `ozellikler` listesi.
+   * Hata toleranslı: başarısızsa son başarılı liste, o da yoksa boş liste (özellik yok) kullanılır.
+   */
+  private async templateFeaturesModeA(cfg: LicenseConfig, token: string, rec: Rec): Promise<Map<string, Rec>> {
+    const own = pickRaw(rec, ['ozellikler', 'sablon.ozellikler']);
+    const sablonId = pickStr(rec, ['sablon_id', 'sablonId', 'sablon.id']);
+    if (!sablonId) return normalizeFeatureList(own);
+    const list = await this.templateList(cfg, token);
+    const tpl = list.find((t) => isRec(t) && String(pickStr(t, ['id', 'sablon_id']) ?? '') === sablonId);
+    if (isRec(tpl)) return normalizeFeatureList(pickRaw(tpl, ['ozellikler', 'sablon_verileri']));
+    return normalizeFeatureList(own);
+  }
+
+  private async templateList(cfg: LicenseConfig, token: string): Promise<unknown[]> {
+    const now = this.now();
+    if (this.templates && now - this.templates.atMs < TEMPLATE_CACHE_MS) return this.templates.list;
+    try {
+      const res = await httpJson(this.fetchImpl, `${this.licOrigin(cfg)}/api/sablonlar`, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+      });
+      const veri = res.body?.veri;
+      if (res.status < 400 && Array.isArray(veri)) {
+        this.templates = { list: veri, atMs: now };
+        return veri;
+      }
+      this.logger.warn(`[license] şablon listesi alınamadı (HTTP ${res.status})`);
+    } catch (err) {
+      this.logger.warn('[license] şablon listesi alınamadı', err instanceof Error ? err.message : err);
+    }
+    return this.templates?.list ?? [];
   }
 
   private async verifyModeB(cfg: LicenseConfig, key: string): Promise<LicenseStatus> {
@@ -712,7 +1005,10 @@ export class LicenseManager {
       if (musteri && !isRec(rec.musteri)) rec.musteri = musteri;
       let reason = evaluateRecord(rec, key, istanbulDay(this.now()));
       if (reason === 'OK' && body?.erisim_var === false) reason = 'NO_ACTIVE_LICENSE';
-      return this.makeStatus(cfg, reason, rec);
+      const moduller = parseMaybeJson(rec.moduller);
+      const rawFeatures =
+        pickRaw(rec, ['ozellikler']) ?? (isRec(moduller) ? pickRaw(moduller, ['sablon_verileri']) : undefined);
+      return this.makeStatus(cfg, reason, rec, {}, normalizeFeatureList(rawFeatures));
     }
     if (status === 403) return this.makeStatus(cfg, 'SERVICE_DISABLED', null);
     if (status >= 400 || body?.erisim_var === false || body?.basarili === false) {
@@ -736,6 +1032,7 @@ export class LicenseManager {
       unlimited: false,
       checkedAt: new Date(this.now()).toISOString(),
       graceMode: false,
+      features: emptyFeatures(),
     };
   }
 
@@ -744,7 +1041,12 @@ export class LicenseManager {
     reason: LicenseReason,
     source: Rec | LicenseStatus | null,
     extra: { message?: string } = {},
+    featureMap: Map<string, Rec> = new Map(),
   ): LicenseStatus {
+    const isStatus = Boolean(source && 'reason' in source && 'checkedAt' in source);
+    const features = isStatus
+      ? sanitizeFeatures((source as LicenseStatus).features)
+      : computeFeatures(source as Rec | null, featureMap, istanbulDay(this.now()));
     const info: RecordInfo =
       source && 'reason' in source && 'checkedAt' in source
         ? {
@@ -765,8 +1067,18 @@ export class LicenseManager {
       ...info,
       checkedAt: new Date(this.now()).toISOString(),
       graceMode: false,
+      features,
     };
   }
+}
+
+/** Güvenlik şablonunda online doğrulama + periyot varsa tolerans = periyot × 24 saat */
+export function effectiveGraceMs(cfg: Pick<LicenseConfig, 'graceMs'>, last: Pick<LicenseStatus, 'features'> | null): number {
+  const sec = last?.features?.security;
+  if (sec?.enabled && sec.onlineVerification && sec.verificationPeriodDays != null && sec.verificationPeriodDays >= 0) {
+    return sec.verificationPeriodDays * 24 * 60 * 60 * 1000;
+  }
+  return cfg.graceMs;
 }
 
 export function maskKey(key: string): string {
@@ -781,7 +1093,7 @@ function sanitizeStored(raw: StoredLicenseState | null): StoredLicenseState {
   if (typeof raw.expectedKey === 'string' && raw.expectedKey.trim()) out.expectedKey = raw.expectedKey.trim();
   if (typeof raw.lastValidAtMs === 'number' && Number.isFinite(raw.lastValidAtMs)) out.lastValidAtMs = raw.lastValidAtMs;
   if (raw.lastValidStatus && typeof raw.lastValidStatus === 'object' && raw.lastValidStatus.reason) {
-    out.lastValidStatus = raw.lastValidStatus;
+    out.lastValidStatus = { ...raw.lastValidStatus, features: sanitizeFeatures(raw.lastValidStatus.features) };
   }
   if (typeof raw.updatedAt === 'string') out.updatedAt = raw.updatedAt;
   return out;
@@ -791,7 +1103,7 @@ function sanitizeStored(raw: StoredLicenseState | null): StoredLicenseState {
 /* Express uyumlu koruma (express tipine bağımlı değil)                */
 /* ------------------------------------------------------------------ */
 
-type MiniReq = { path: string; method: string };
+type MiniReq = { path: string; method: string; ip?: string };
 type MiniRes = { status(code: number): { json(body: unknown): unknown } };
 
 /**
@@ -801,18 +1113,19 @@ type MiniRes = { status(code: number): { json(body: unknown): unknown } };
 export function createLicenseGuard(
   manager: LicenseManager,
   isExempt: (req: MiniReq) => boolean,
+  getIp: (req: MiniReq) => string | null | undefined = (req) => req.ip,
 ) {
   return (req: MiniReq, res: MiniRes, next: (err?: unknown) => void): void => {
     if (req.method === 'OPTIONS' || isExempt(req)) return next();
     void manager
-      .getStatus()
+      .statusFor(getIp(req))
       .then((status) => {
         if (status.valid) return next();
         res.status(403).json({
           success: false,
           code: 'LICENSE_INVALID',
           message: status.message,
-          details: status,
+          details: publicLicenseStatus(status),
         });
       })
       .catch(next);
